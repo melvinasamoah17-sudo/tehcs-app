@@ -493,12 +493,11 @@ class _OverviewTabState extends State<_OverviewTab> {
           stream: FirebaseFirestore.instance
               .collection('quote_requests')
               .where('status', isEqualTo: 'pending')
-              .orderBy('createdAt', descending: true)
-              .limit(3)
               .snapshots(),
           builder: (_, snap) {
-            final docs = (snap.data?.docs ?? [])
+            final docs = _newestFirst(snap.data?.docs ?? [])
                 .where((d) => _inScope(d.data() as Map, category))
+                .take(3)
                 .toList();
             if (docs.isEmpty) return _emptyState('No pending quote requests');
             return Column(
@@ -827,13 +826,14 @@ class _BookingsTabState extends State<_BookingsTab> {
   String _filter = 'all';
   final _filters = ['all', 'pending', 'active', 'complete', 'cancelled'];
 
-  Stream<QuerySnapshot> get _stream {
-    var q = FirebaseFirestore.instance
-        .collection('bookings')
-        .orderBy('createdAt', descending: true);
-    if (_filter != 'all') q = q.where('status', isEqualTo: _filter);
-    return q.snapshots();
-  }
+  // All bookings, newest first. The status filter is applied on the phone:
+  // combining where('status') with orderBy('createdAt') needs a composite
+  // Firestore index, and without it the filtered tabs came back empty.
+  // Created once so switching filters doesn't re-subscribe.
+  late final Stream<QuerySnapshot> _stream = FirebaseFirestore.instance
+      .collection('bookings')
+      .orderBy('createdAt', descending: true)
+      .snapshots();
 
   // ── Admin: export bookings to Excel (per service), optionally delete ──
   Future<void> _export() async {
@@ -1001,12 +1001,18 @@ class _BookingsTabState extends State<_BookingsTab> {
                 child: CircularProgressIndicator(
                     color: Dash.accent, strokeWidth: 2));
           }
+          if (snap.hasError) {
+            return _emptyState('Could not load bookings. Check your connection.');
+          }
           final docs = (snap.data?.docs ?? [])
               .where((d) => _inScope(d.data() as Map, widget.category))
+              .where((d) =>
+                  _filter == 'all' || (d.data() as Map)['status'] == _filter)
               .toList();
-          if (docs.isEmpty)
+          if (docs.isEmpty) {
             return _emptyState(
                 'No ${_filter == 'all' ? '' : '$_filter '}bookings');
+          }
           return ListView.builder(
             padding: const EdgeInsets.all(14),
             itemCount: docs.length,
@@ -1227,10 +1233,9 @@ class _FinanceTab extends StatelessWidget {
       stream: FirebaseFirestore.instance
           .collection('bookings')
           .where('status', isEqualTo: 'complete')
-          .orderBy('createdAt', descending: true)
           .snapshots(),
       builder: (_, snap) {
-        final docs = snap.data?.docs ?? [];
+        final docs = _newestFirst(snap.data?.docs ?? []);
         final payLater = docs
             .where((d) => (d.data() as Map)['payMethod'] == 'pay_later')
             .length;
@@ -1960,6 +1965,15 @@ class _CategoriesTab extends StatelessWidget {
 
 /// Whether a booking / staff / quote record belongs to [category].
 /// null category = admin, sees everything.
+/// Sorts newest first by createdAt (done on the phone so queries that
+/// filter by status don't need a composite index).
+List<QueryDocumentSnapshot> _newestFirst(List<QueryDocumentSnapshot> docs) {
+  DateTime at(QueryDocumentSnapshot d) =>
+      ((d.data() as Map)['createdAt'] as Timestamp?)?.toDate() ??
+      DateTime.now();
+  return [...docs]..sort((a, b) => at(b).compareTo(at(a)));
+}
+
 bool _inScope(Map data, String? category) {
   if (category == null) return true;
   if (category.isEmpty) return false;
