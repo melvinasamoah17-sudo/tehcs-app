@@ -283,9 +283,19 @@ class _RegisterScreenState extends State<RegisterScreen>
       await _navigateAfterSocial(user);
     } on SignInWithAppleAuthorizationException catch (e) {
       if (e.code != AuthorizationErrorCode.canceled) {
-        setState(() => _error = 'Apple sign-in failed. Please try again.');
+        debugPrint('Apple sign-in error: ${e.code} ${e.message}');
+        setState(() => _error = e.code == AuthorizationErrorCode.unknown
+            ? 'Apple sign-in failed. Make sure you are signed in to iCloud '
+                'in Settings and try again.'
+            : 'Apple sign-in failed (${e.code.name}). Please try again.');
       }
+    } on FirebaseAuthException catch (e) {
+      debugPrint('Apple sign-in Firebase error: ${e.code} ${e.message}');
+      setState(() => _error = e.code == 'operation-not-allowed'
+          ? 'Apple sign-in is not enabled yet. Please use email or phone.'
+          : 'Apple sign-in failed (${e.code}). Please try again.');
     } catch (e) {
+      debugPrint('Apple sign-in error: $e');
       setState(() => _error = 'Apple sign-in failed. Please try again.');
     } finally {
       if (mounted) setState(() => _appleLoading = false);
