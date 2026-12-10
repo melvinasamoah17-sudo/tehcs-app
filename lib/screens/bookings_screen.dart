@@ -9,6 +9,7 @@ import '../models/booking.dart';
 import 'booking_screen.dart';
 import '../widgets/animations.dart';
 import '../services/contact_helper.dart';
+import '../widgets/review_sheet.dart';
 
 class BookingsScreen extends StatefulWidget {
   const BookingsScreen({super.key});
@@ -583,6 +584,29 @@ class _BookingCard extends StatelessWidget {
             ],
           ]),
         ),
+
+        // ── Review a finished job ──
+        if (booking.status == 'complete')
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => showReviewSheet(context, booking: booking),
+                icon: const Icon(Icons.star_rounded,
+                    size: 18, color: AppTheme.gold),
+                label: Text('Rate this service',
+                    style: GoogleFonts.poppins(
+                        fontSize: 13, fontWeight: FontWeight.w700)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.navy,
+                  side: const BorderSide(color: AppTheme.gold),
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+          ),
 
         // ── Action buttons ──
         if (booking.status == 'pending' || booking.status == 'active')

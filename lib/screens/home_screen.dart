@@ -11,6 +11,8 @@ import 'homecare/homecare_home_screen.dart';
 import 'construction/construction_home_screen.dart';
 import 'booking_screen.dart';
 import 'services_screen.dart';
+import 'game/tidy_match_screen.dart';
+import '../widgets/review_sheet.dart';
 
 IconData _divisionIcon(String id) => switch (id) {
       'cleaning' => Icons.cleaning_services,
@@ -338,6 +340,38 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             if (uid != null)
               SliverToBoxAdapter(child: _buildRecentBookings(uid)),
           ],
+
+          // ── PLAY & RATE ──
+          if (_query.isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+                child: Row(children: [
+                  Expanded(
+                    child: _EngageCard(
+                      icon: Icons.extension_rounded,
+                      title: 'Tidy Match',
+                      subtitle: 'Play & beat the top score',
+                      colors: const [Color(0xFF2A3F7A), AppTheme.navy],
+                      onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const TidyMatchScreen())),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _EngageCard(
+                      icon: Icons.star_rounded,
+                      title: 'Rate us',
+                      subtitle: 'Tell us how we did',
+                      colors: const [Color(0xFFF5B533), AppTheme.goldDark],
+                      onTap: () => showReviewSheet(context),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
 
           // ── HELP STRIP ──
           SliverToBoxAdapter(
@@ -706,6 +740,68 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ),
     );
   }
+}
+
+// ══════════════════════════════════════════
+// ENGAGE CARD (game / rate us)
+// ══════════════════════════════════════════
+class _EngageCard extends StatelessWidget {
+  final IconData icon;
+  final String title, subtitle;
+  final List<Color> colors;
+  final VoidCallback onTap;
+  const _EngageCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.colors,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: 116,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: colors),
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [
+              BoxShadow(
+                  color: colors.last.withValues(alpha: .3),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5))
+            ],
+          ),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: .18),
+                      borderRadius: BorderRadius.circular(10)),
+                  child: Icon(icon, color: Colors.white, size: 22),
+                ),
+                const Spacer(),
+                Text(title,
+                    style: GoogleFonts.poppins(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white)),
+                Text(subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                        fontSize: 11.5, color: Colors.white70)),
+              ]),
+        ),
+      );
 }
 
 // ══════════════════════════════════════════

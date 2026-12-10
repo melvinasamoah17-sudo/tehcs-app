@@ -67,6 +67,20 @@ class ChatService {
         debugPrint('Call cleanup ($field): $e');
       }
     }
+
+    // Their sign-in history, reviews and game score.
+    for (final col in ['logins', 'reviews']) {
+      try {
+        final snap =
+            await _db.collection(col).where('uid', isEqualTo: uid).get();
+        for (final d in snap.docs) {
+          await d.reference.delete().catchError((_) {});
+        }
+      } catch (e) {
+        debugPrint('$col cleanup: $e');
+      }
+    }
+    await _db.collection('game_scores').doc(uid).delete().catchError((_) {});
   }
 
   /// Best-effort: a missing file or no permission must not block deleting

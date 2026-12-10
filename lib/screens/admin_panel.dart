@@ -12,6 +12,7 @@ import 'admin_messages_screen.dart';
 import 'auth/login_screen.dart';
 import '../widgets/animations.dart';
 import '../widgets/admin_notification_bell.dart';
+import '../widgets/admin_insights.dart';
 import '../services/push_service.dart';
 import '../services/booking_export.dart';
 
@@ -425,6 +426,14 @@ class _OverviewTabState extends State<_OverviewTab> {
             },
           ),
         ),
+        const SizedBox(height: 14),
+
+        // Logins (admin only) and customer reviews
+        if (widget.isAdmin) ...[
+          LoginActivityCard(days: _days),
+          const SizedBox(height: 14),
+        ],
+        ReviewsSummaryCard(category: category),
         const SizedBox(height: 22),
 
         // Recent bookings

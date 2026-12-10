@@ -5,6 +5,7 @@ import '../screens/auth/verify_email_screen.dart';
 import '../screens/main_screen.dart';
 import '../screens/admin_panel.dart';
 import 'region_service.dart';
+import 'login_tracker.dart';
 
 const String kPrimaryAdminEmail = 'twitchempireinfo@gmail.com';
 
@@ -28,6 +29,12 @@ Future<Widget> resolveHomeScreen(User user) async {
   await user.reload();
   final refreshed = FirebaseAuth.instance.currentUser ?? user;
   final role = await resolveUserRole(refreshed);
+
+  LoginTracker.record(refreshed, switch (role) {
+    UserRole.admin => 'admin',
+    UserRole.staff => 'staff',
+    UserRole.client => 'customer',
+  });
 
   if (role == UserRole.admin) return const AdminPanel(mode: 'admin');
   final db = FirebaseFirestore.instance;

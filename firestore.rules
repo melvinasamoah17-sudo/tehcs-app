@@ -102,5 +102,49 @@ service cloud.firestore {
       // Call history is removed when a customer deletes their account.
       allow delete: if isParty();
     }
+
+    // 8. Sign-in log for the admin dashboard. Each user writes only their own
+    //    entries; the admin reads them all. Users can see and delete only
+    //    their own (used when they delete their account).
+    match /logins/{docId} {
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.role in ['customer', 'staff', 'admin'];
+      allow read, delete: if isAdmin() ||
+        (request.auth != null && resource.data.uid == request.auth.uid);
+    }
+
+    // 9. Customer reviews: reviews/{uid}_{bookingId} or reviews/{uid}_app.
+    //    Owners write their own; staff and the admin read them.
+    match /reviews/{reviewId} {
+      function ownsId() {
+        return request.auth != null && reviewId.matches(request.auth.uid + '_.+');
+      }
+      function validReview() {
+        let d = request.resource.data;
+        return d.uid == request.auth.uid
+          && d.rating is int && d.rating >= 1 && d.rating <= 5
+          && d.comment is string && d.comment.size() <= 1000;
+      }
+      allow read: if isStaff() || ownsId() ||
+        (request.auth != null && resource.data.uid == request.auth.uid);
+      allow create, update: if ownsId() && validReview();
+      allow delete: if isAdmin() || ownsId() ||
+        (request.auth != null && resource.data.uid == request.auth.uid);
+    }
+
+    // 10. Tidy Match leaderboard: one doc per player (their best score).
+    match /game_scores/{userId} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.best is int
+        && request.resource.data.best >= 0
+        && request.resource.data.best <= 1000
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 40;
+      allow delete: if isAdmin() || (request.auth != null && request.auth.uid == userId);
+    }
   }
 }
