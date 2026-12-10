@@ -13,6 +13,7 @@ import 'auth/login_screen.dart';
 import '../widgets/animations.dart';
 import '../widgets/admin_notification_bell.dart';
 import '../widgets/admin_insights.dart';
+import 'staff/staff_attendance.dart';
 import '../services/push_service.dart';
 import '../services/booking_export.dart';
 
@@ -394,6 +395,10 @@ class _OverviewTabState extends State<_OverviewTab> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (!widget.isAdmin) ...[
+          StaffAttendancePanel(category: category, onOpen: widget.onOpen),
+          const SizedBox(height: 24),
+          const DashTitle(kicker: 'Your service', title: 'My jobs'),
+          const SizedBox(height: 10),
           _ServiceBanner(category: category),
           const SizedBox(height: 14),
         ],

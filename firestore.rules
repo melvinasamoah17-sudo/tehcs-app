@@ -133,6 +133,15 @@ service cloud.firestore {
         (request.auth != null && resource.data.uid == request.auth.uid);
     }
 
+    // 9b. Staff shifts (written on clock-out). Staff write their own; the
+    //     admin sees everyone's.
+    match /attendance/{docId} {
+      allow create: if isStaff() && request.resource.data.uid == request.auth.uid;
+      allow read: if isAdmin() ||
+        (request.auth != null && resource.data.uid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
     // 10. Tidy Match leaderboard: one doc per player (their best score).
     match /game_scores/{userId} {
       allow read: if request.auth != null;
