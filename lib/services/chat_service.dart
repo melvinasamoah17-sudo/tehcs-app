@@ -81,6 +81,15 @@ class ChatService {
       }
     }
     await _db.collection('game_scores').doc(uid).delete().catchError((_) {});
+    for (final game in ['dust', 'quiz']) {
+      await _db
+          .collection('leaderboards')
+          .doc(game)
+          .collection('scores')
+          .doc(uid)
+          .delete()
+          .catchError((_) {});
+    }
   }
 
   /// Best-effort: a missing file or no permission must not block deleting

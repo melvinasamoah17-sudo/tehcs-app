@@ -216,7 +216,7 @@ class _AdminPanelState extends State<AdminPanel> with WidgetsBindingObserver {
             isAdmin: _isAdmin, category: _scope, onOpen: (p) => _go(p)),
         _bookings => _BookingsTab(isAdmin: _isAdmin, category: _scope),
         _users => _UsersTab(isAdmin: _isAdmin),
-        _support => const AdminMessagesScreen(),
+        _support => AdminMessagesScreen(category: _scope),
         _finance => _FinanceTab(),
         _staff => _StaffTab(),
         _categories => _CategoriesTab(),

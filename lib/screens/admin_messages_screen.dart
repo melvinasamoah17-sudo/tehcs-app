@@ -9,10 +9,55 @@ import '../services/chat_service.dart';
 import '../widgets/chat_media.dart';
 
 class AdminMessagesScreen extends StatelessWidget {
-  const AdminMessagesScreen({super.key});
+  /// null = admin (every conversation). For staff, the service they work in:
+  /// they only see customers who have booked that service ('' = none).
+  final String? category;
+  const AdminMessagesScreen({super.key, this.category});
 
   @override
   Widget build(BuildContext context) {
+    final cat = category;
+    if (cat == null) return _list(context, null);
+    if (cat.isEmpty) {
+      return _empty('You have not been assigned a service yet, '
+          'so there are no customer chats to show.');
+    }
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('bookings')
+          .where('category', isEqualTo: cat)
+          .snapshots(),
+      builder: (ctx, bSnap) {
+        if (bSnap.hasError) {
+          return _empty('Could not load your customers.');
+        }
+        if (!bSnap.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final customers = bSnap.data!.docs
+            .map((d) => (d.data()['uid'] ?? '').toString())
+            .where((u) => u.isNotEmpty)
+            .toSet();
+        if (customers.isEmpty) {
+          return _empty('No $cat customers yet. Chats from customers who '
+              'book $cat will appear here.');
+        }
+        return _list(context, customers);
+      },
+    );
+  }
+
+  Widget _empty(String text) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(text,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.nunito(fontSize: 14, color: Dash.textMute)),
+        ),
+      );
+
+  /// [onlyUids] null = everyone.
+  Widget _list(BuildContext context, Set<String>? onlyUids) {
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('chats')
@@ -40,9 +85,15 @@ class AdminMessagesScreen extends StatelessWidget {
           final data = doc.data() as Map<String, dynamic>;
           final uid = data['uid'] as String? ?? '';
           if (uid.isEmpty) continue;
+          if (onlyUids != null && !onlyUids.contains(uid)) continue;
           latestByUid.putIfAbsent(uid, () => doc);
         }
         final conversations = latestByUid.values.toList();
+        if (conversations.isEmpty) {
+          return _empty(onlyUids == null
+              ? 'No messages yet.'
+              : 'No messages yet from your $category customers.');
+        }
 
         return ListView.separated(
           padding: const EdgeInsets.all(12),

@@ -155,5 +155,21 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 40;
       allow delete: if isAdmin() || (request.auth != null && request.auth.uid == userId);
     }
+
+    // 10b. Leaderboards for the other customer games (dust, quiz):
+    //      leaderboards/{game}/scores/{uid}, one best score per player.
+    match /leaderboards/{game}/scores/{userId} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && game in ['dust', 'quiz']
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.best is int
+        && request.resource.data.best >= 0
+        && request.resource.data.best <= 10000
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 40;
+      allow delete: if isAdmin() || (request.auth != null && request.auth.uid == userId);
+    }
   }
 }

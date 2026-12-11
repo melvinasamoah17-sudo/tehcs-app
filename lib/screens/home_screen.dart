@@ -11,7 +11,11 @@ import 'homecare/homecare_home_screen.dart';
 import 'construction/construction_home_screen.dart';
 import 'booking_screen.dart';
 import 'services_screen.dart';
-import 'game/tidy_match_screen.dart';
+import 'package:intl/intl.dart';
+import 'main_screen.dart';
+import 'game/game_common.dart';
+import 'game/games_hub_screen.dart';
+import '../services/contact_helper.dart';
 import '../widgets/review_sheet.dart';
 
 IconData _divisionIcon(String id) => switch (id) {
@@ -44,17 +48,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   // ── Animation controllers ──
   late AnimationController _heroCtrl;
-  late AnimationController _helpCtrl;
+  late AnimationController _sheetCtrl;
 
   late Animation<double> _heroFade;
   late Animation<Offset> _heroSlide;
-  late Animation<double> _helpFade;
-  late Animation<Offset> _helpSlide;
-
-  // Per-card stagger controllers
-  final List<AnimationController> _cardCtrls = [];
-  final List<Animation<Offset>> _cardSlides = [];
-  final List<Animation<double>> _cardFades = [];
+  late Animation<double> _sheetFade;
+  late Animation<Offset> _sheetSlide;
 
   String get _greeting {
     final h = DateTime.now().hour;
@@ -166,37 +165,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         .animate(
             CurvedAnimation(parent: _heroCtrl, curve: Curves.easeOutCubic));
 
-    // Help strip
-    _helpCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 600));
-    _helpFade = CurvedAnimation(parent: _helpCtrl, curve: Curves.easeOut);
-    _helpSlide = Tween<Offset>(begin: const Offset(0, 0.15), end: Offset.zero)
+    // White sheet slides up after the header
+    _sheetCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 650));
+    _sheetFade = CurvedAnimation(parent: _sheetCtrl, curve: Curves.easeOut);
+    _sheetSlide = Tween<Offset>(begin: const Offset(0, 0.06), end: Offset.zero)
         .animate(
-            CurvedAnimation(parent: _helpCtrl, curve: Curves.easeOutCubic));
+            CurvedAnimation(parent: _sheetCtrl, curve: Curves.easeOutCubic));
 
-    // One controller per division card
-    for (int i = 0; i < _divisions.length; i++) {
-      final ctrl = AnimationController(
-          vsync: this, duration: const Duration(milliseconds: 550));
-      _cardCtrls.add(ctrl);
-      _cardSlides.add(
-        Tween<Offset>(begin: const Offset(0, 0.25), end: Offset.zero)
-            .animate(CurvedAnimation(parent: ctrl, curve: Curves.easeOutCubic)),
-      );
-      _cardFades.add(CurvedAnimation(parent: ctrl, curve: Curves.easeOut));
-    }
-
-    // Stagger the animations
     _heroCtrl.forward();
     Future.delayed(const Duration(milliseconds: 200), () {
-      for (int i = 0; i < _cardCtrls.length; i++) {
-        Future.delayed(Duration(milliseconds: i * 120), () {
-          if (mounted) _cardCtrls[i].forward();
-        });
-      }
-    });
-    Future.delayed(const Duration(milliseconds: 700), () {
-      if (mounted) _helpCtrl.forward();
+      if (mounted) _sheetCtrl.forward();
     });
   }
 
@@ -204,8 +183,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void dispose() {
     _searchCtrl.dispose();
     _heroCtrl.dispose();
-    _helpCtrl.dispose();
-    for (final c in _cardCtrls) c.dispose();
+    _sheetCtrl.dispose();
     super.dispose();
   }
 
@@ -251,139 +229,396 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final uid = FirebaseAuth.instance.currentUser?.uid;
 
     return Scaffold(
-      backgroundColor: AppTheme.offWhite,
+      backgroundColor: AppTheme.navyDark,
       body: CustomScrollView(
         slivers: [
-          // ── HERO / APP BAR ──
+          // ── HERO + STATS (one navy gradient) ──
           SliverToBoxAdapter(
-            child: SlideTransition(
-              position: _heroSlide,
-              child: FadeTransition(opacity: _heroFade, child: _buildHero()),
+            child: Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [AppTheme.navy, AppTheme.navyDark],
+                ),
+              ),
+              child: Column(children: [
+                SlideTransition(
+                  position: _heroSlide,
+                  child:
+                      FadeTransition(opacity: _heroFade, child: _buildHero()),
+                ),
+                FadeTransition(opacity: _heroFade, child: _buildStats(uid)),
+              ]),
             ),
           ),
 
-          // ── STATS ──
+          // ── WHITE SHEET ──
           SliverToBoxAdapter(
-            child: FadeTransition(opacity: _heroFade, child: _buildStats(uid)),
-          ),
-
-          // ── AD CAROUSEL ──
-          if (_query.isEmpty) const SliverToBoxAdapter(child: _AdCarousel()),
-
-          // ── SEARCH RESULTS (if searching) ──
-          if (_query.isNotEmpty)
-            SliverToBoxAdapter(child: _buildSearchResults()),
-
-          // ── DIVISION CARDS ──
-          if (_query.isEmpty) ...[
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                child: Text(
-                  'OUR SERVICES',
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.navy,
-                    letterSpacing: 1.5,
-                  ),
-                ),
+            child: Container(
+              decoration: const BoxDecoration(
+                color: AppTheme.offWhite,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
               ),
-            ),
-            SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (_, i) => SlideTransition(
-                  position: _cardSlides[i],
-                  child: FadeTransition(
-                    opacity: _cardFades[i],
-                    child: _DivisionCard(
-                      division: _divisions[i],
-                      onTap: () => _openDivision(_divisions[i]),
-                    ),
-                  ),
-                ),
-                childCount: _divisions.length,
-              ),
-            ),
-          ],
-
-          // ── RECENT BOOKINGS ──
-          if (_query.isEmpty) ...[
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'RECENT BOOKINGS',
-                      style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.navy,
-                          letterSpacing: 1.5),
-                    ),
-                    GestureDetector(
-                      onTap: () {},
-                      child: Text(
-                        'View all →',
-                        style: GoogleFonts.poppins(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.goldDark),
+              padding: const EdgeInsets.only(top: 6, bottom: 24),
+              child: _query.isNotEmpty
+                  ? _buildSearchResults()
+                  : FadeTransition(
+                      opacity: _sheetFade,
+                      child: SlideTransition(
+                        position: _sheetSlide,
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _sectionTitle('Our care divisions'),
+                              _buildDivisionGrid(),
+                              _sectionTitle('Next visit',
+                                  action: 'See all',
+                                  onAction: () => MainScreen.tab.value = 2),
+                              if (uid != null) _buildNextVisit(uid),
+                              const SizedBox(height: 16),
+                              _buildQuickActions(),
+                              _sectionTitle('Play & relax',
+                                  action: 'All games',
+                                  onAction: _openGames),
+                              _buildGamesStrip(),
+                              const SizedBox(height: 18),
+                              const _AdCarousel(),
+                              _sectionTitle('Recent bookings',
+                                  action: 'View all',
+                                  onAction: () => MainScreen.tab.value = 2),
+                              if (uid != null) _buildRecentBookings(uid),
+                              _buildHelpStrip(),
+                            ]),
                       ),
                     ),
-                  ],
-                ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openGames() => Navigator.push(
+      context, MaterialPageRoute(builder: (_) => const GamesHubScreen()));
+
+  Widget _sectionTitle(String title, {String? action, VoidCallback? onAction}) =>
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 8, 10),
+        child: Row(children: [
+          Expanded(
+            child: Text(title,
+                style: GoogleFonts.poppins(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.navy)),
+          ),
+          if (action != null)
+            TextButton(
+              onPressed: onAction,
+              child: Text(action,
+                  style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.goldDark)),
+            ),
+        ]),
+      );
+
+  // ─────────────────────────────────────────
+  // CARE DIVISIONS (2-column grid)
+  // ─────────────────────────────────────────
+  Widget _buildDivisionGrid() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: LayoutBuilder(builder: (_, c) {
+        final w = (c.maxWidth - 12) / 2;
+        return Wrap(spacing: 12, runSpacing: 12, children: [
+          for (var i = 0; i < _divisions.length; i++)
+            SizedBox(
+              // The odd last card spans the full width.
+              width: i == _divisions.length - 1 && _divisions.length.isOdd
+                  ? c.maxWidth
+                  : w,
+              child: _DivisionTile(
+                division: _divisions[i],
+                onTap: () => _openDivision(_divisions[i]),
               ),
             ),
-            if (uid != null)
-              SliverToBoxAdapter(child: _buildRecentBookings(uid)),
-          ],
+        ]);
+      }),
+    );
+  }
 
-          // ── PLAY & RATE ──
-          if (_query.isEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-                child: Row(children: [
-                  Expanded(
-                    child: _EngageCard(
-                      icon: Icons.extension_rounded,
-                      title: 'Tidy Match',
-                      subtitle: 'Play & beat the top score',
-                      colors: const [Color(0xFF2A3F7A), AppTheme.navy],
-                      onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => const TidyMatchScreen())),
+  // ─────────────────────────────────────────
+  // NEXT VISIT
+  // ─────────────────────────────────────────
+  static DateTime? _visitDate(Booking b) {
+    final p = b.date.split('/');
+    if (p.length != 3) return null;
+    final d = int.tryParse(p[0]), m = int.tryParse(p[1]), y = int.tryParse(p[2]);
+    if (d == null || m == null || y == null) return null;
+    return DateTime(y, m, d);
+  }
+
+  Widget _buildNextVisit(String uid) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('bookings')
+          .where('uid', isEqualTo: uid)
+          .snapshots(),
+      builder: (_, snap) {
+        final today = DateUtils.dateOnly(DateTime.now());
+        final open = (snap.data?.docs ?? [])
+            .map(Booking.fromFirestore)
+            .where((b) => b.status == 'pending' || b.status == 'active')
+            .toList();
+        // Soonest dated visit from today on; otherwise the newest open one.
+        final dated = open
+            .where((b) => !(_visitDate(b)?.isBefore(today) ?? true))
+            .toList()
+          ..sort((a, b) => _visitDate(a)!.compareTo(_visitDate(b)!));
+        final next = dated.firstOrNull ??
+            (open
+                  ..sort((a, b) => (b.createdAt ?? DateTime(0))
+                      .compareTo(a.createdAt ?? DateTime(0))))
+                .firstOrNull;
+
+        if (next == null) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _whiteCard(
+              child: Row(children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                      color: AppTheme.gold.withValues(alpha: .15),
+                      borderRadius: BorderRadius.circular(14)),
+                  child: const Icon(Icons.event_available_rounded,
+                      color: AppTheme.goldDark),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('No upcoming visits',
+                            style: GoogleFonts.poppins(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.navy)),
+                        Text('Book a service and it will show here.',
+                            style: GoogleFonts.inter(
+                                fontSize: 12.5, color: AppTheme.textMid)),
+                      ]),
+                ),
+              ]),
+            ),
+          );
+        }
+
+        final when = _visitDate(next);
+        final active = next.status == 'active';
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: _whiteCard(
+            child: Column(children: [
+              Row(children: [
+                Container(
+                  width: 56,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(
+                      color: AppTheme.gold,
+                      borderRadius: BorderRadius.circular(14)),
+                  child: Column(children: [
+                    Text(
+                        when == null
+                            ? 'TBD'
+                            : DateFormat('MMM').format(when).toUpperCase(),
+                        style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.navyDark)),
+                    Text(when == null ? '–' : '${when.day}',
+                        style: GoogleFonts.poppins(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.navyDark,
+                            height: 1.1)),
+                  ]),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(next.service,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.navy)),
+                        Text(
+                            [
+                              if (when != null) DateFormat('EEE').format(when),
+                              next.time.isEmpty ? 'Time TBD' : next.time,
+                              if (next.category.isNotEmpty) next.category,
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                                fontSize: 12.5, color: AppTheme.textMid)),
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: (active ? AppTheme.green : AppTheme.gold)
+                                .withValues(alpha: .14),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(active ? 'Confirmed' : 'Pending',
+                              style: GoogleFonts.inter(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: active
+                                      ? AppTheme.green
+                                      : AppTheme.goldDark)),
+                        ),
+                      ]),
+                ),
+              ]),
+              const SizedBox(height: 14),
+              Row(children: [
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () => MainScreen.tab.value = 2,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.navy,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
                     ),
+                    child: Text('View booking',
+                        style: GoogleFonts.poppins(
+                            fontSize: 13, fontWeight: FontWeight.w700)),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _EngageCard(
-                      icon: Icons.star_rounded,
-                      title: 'Rate us',
-                      subtitle: 'Tell us how we did',
-                      colors: const [Color(0xFFF5B533), AppTheme.goldDark],
-                      onTap: () => showReviewSheet(context),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => MainScreen.tab.value = 3,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.navy,
+                      side: const BorderSide(color: AppTheme.border),
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
                     ),
+                    child: Text('Message',
+                        style: GoogleFonts.poppins(
+                            fontSize: 13, fontWeight: FontWeight.w700)),
                   ),
+                ),
+              ]),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _whiteCard({required Widget child}) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppTheme.white,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withValues(alpha: .05),
+                blurRadius: 14,
+                offset: const Offset(0, 5))
+          ],
+        ),
+        child: child,
+      );
+
+  // ─────────────────────────────────────────
+  // QUICK ACTIONS
+  // ─────────────────────────────────────────
+  Widget _buildQuickActions() {
+    final actions = [
+      (Icons.calendar_month_rounded, 'Book', () => MainScreen.tab.value = 1),
+      (Icons.chat_bubble_outline_rounded, 'Chat', () => MainScreen.tab.value = 3),
+      (Icons.phone_outlined, 'Call', () => ContactHelper.callOffice(context)),
+      (Icons.star_outline_rounded, 'Rate us', () => showReviewSheet(context)),
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(children: [
+        for (var i = 0; i < actions.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(
+            child: GestureDetector(
+              onTap: actions[i].$3,
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                decoration: BoxDecoration(
+                  color: i == 0 ? AppTheme.navy : AppTheme.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                        color: Colors.black.withValues(alpha: .04),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4))
+                  ],
+                ),
+                child: Column(children: [
+                  Icon(actions[i].$1,
+                      size: 22,
+                      color: i == 0 ? AppTheme.gold : AppTheme.navy),
+                  const SizedBox(height: 6),
+                  Text(actions[i].$2,
+                      style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: i == 0 ? Colors.white : AppTheme.navy)),
                 ]),
               ),
             ),
-
-          // ── HELP STRIP ──
-          SliverToBoxAdapter(
-            child: SlideTransition(
-              position: _helpSlide,
-              child:
-                  FadeTransition(opacity: _helpFade, child: _buildHelpStrip()),
-            ),
           ),
-
-          const SliverToBoxAdapter(child: SizedBox(height: 24)),
         ],
+      ]),
+    );
+  }
+
+  // ─────────────────────────────────────────
+  // GAMES
+  // ─────────────────────────────────────────
+  Widget _buildGamesStrip() {
+    return SizedBox(
+      height: 132,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: allGames.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        itemBuilder: (_, i) {
+          final g = allGames[i];
+          return SizedBox(
+            width: 158,
+            child: _EngageCard(
+              icon: g.icon,
+              title: g.title,
+              subtitle: g.tagline,
+              colors: g.colors,
+              onTap: () => openGame(context, g),
+            ),
+          );
+        },
       ),
     );
   }
@@ -393,13 +628,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   // ─────────────────────────────────────────
   Widget _buildHero() {
     return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppTheme.navyDark, AppTheme.navy],
-        ),
-      ),
       child: SafeArea(
         bottom: false,
         child: Padding(
@@ -528,31 +756,52 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   // STATS
   // ─────────────────────────────────────────
   Widget _buildStats(String? uid) {
-    return Container(
-      color: AppTheme.navyDark,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+    final db = FirebaseFirestore.instance;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
       child: StreamBuilder<QuerySnapshot>(
         stream: uid == null
             ? null
-            : FirebaseFirestore.instance
-                .collection('bookings')
-                .where('uid', isEqualTo: uid)
-                .snapshots(),
-        builder: (_, snap) {
-          final total = snap.data?.docs.length ?? 0;
-          final active = snap.data?.docs
-                  .where((d) => (d.data() as Map)['status'] == 'active')
-                  .length ??
-              0;
-          return Row(children: [
-            _AnimatedStatBox(value: total, label: 'Bookings'),
-            const SizedBox(width: 8),
-            _AnimatedStatBox(value: active, label: 'Active'),
-            const SizedBox(width: 8),
-            _AnimatedStatBox(value: _divisions.length, label: 'Services'),
-            const SizedBox(width: 8),
-            _StatBoxRaw(value: '24/7', label: 'Support'),
-          ]);
+            : db.collection('bookings').where('uid', isEqualTo: uid).snapshots(),
+        builder: (_, bSnap) {
+          final upcoming = (bSnap.data?.docs ?? []).where((d) {
+            final st = (d.data() as Map)['status'];
+            return st == 'pending' || st == 'active';
+          }).length;
+          return StreamBuilder<QuerySnapshot>(
+            stream: uid == null
+                ? null
+                : db.collection('chats').where('uid', isEqualTo: uid).snapshots(),
+            builder: (_, cSnap) => ValueListenableBuilder<DateTime?>(
+              valueListenable: MainScreen.chatSeenAt,
+              builder: (_, seen, __) {
+                // Replies from TEHCS since the customer last opened Chat.
+                final unread = (cSnap.data?.docs ?? []).where((d) {
+                  final m = d.data() as Map;
+                  if (m['from'] == 'client') return false;
+                  final at = (m['createdAt'] as Timestamp?)?.toDate();
+                  return at != null && (seen == null || at.isAfter(seen));
+                }).length;
+                return Row(children: [
+                  _HeaderStat(
+                      value: '${_divisions.length}',
+                      label: 'Services',
+                      onTap: () => MainScreen.tab.value = 1),
+                  const SizedBox(width: 10),
+                  _HeaderStat(
+                      value: '$upcoming',
+                      label: 'Upcoming',
+                      onTap: () => MainScreen.tab.value = 2),
+                  const SizedBox(width: 10),
+                  _HeaderStat(
+                      value: '$unread',
+                      label: unread == 1 ? 'New message' : 'New messages',
+                      highlight: unread > 0,
+                      onTap: () => MainScreen.tab.value = 3),
+                ]);
+              },
+            ),
+          );
         },
       ),
     );
@@ -868,286 +1117,6 @@ class _WavingHandState extends State<_WavingHand>
 }
 
 // ══════════════════════════════════════════
-// DIVISION CARD (with press-scale)
-// ══════════════════════════════════════════
-class _DivisionCard extends StatefulWidget {
-  final Map<String, dynamic> division;
-  final VoidCallback onTap;
-  const _DivisionCard({required this.division, required this.onTap});
-  @override
-  State<_DivisionCard> createState() => _DivisionCardState();
-}
-
-class _DivisionCardState extends State<_DivisionCard>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _pressCtrl;
-  late Animation<double> _scale;
-
-  @override
-  void initState() {
-    super.initState();
-    _pressCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 120));
-    _scale = Tween<double>(begin: 1.0, end: 0.97)
-        .animate(CurvedAnimation(parent: _pressCtrl, curve: Curves.easeInOut));
-  }
-
-  @override
-  void dispose() {
-    _pressCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final color = widget.division['color'] as Color;
-    final accent = widget.division['accent'] as Color;
-    final svcs = widget.division['services'] as List<String>;
-
-    return GestureDetector(
-      onTapDown: (_) => _pressCtrl.forward(),
-      onTapUp: (_) {
-        _pressCtrl.reverse();
-        widget.onTap();
-      },
-      onTapCancel: () => _pressCtrl.reverse(),
-      child: AnimatedBuilder(
-        animation: _scale,
-        builder: (_, child) =>
-            Transform.scale(scale: _scale.value, child: child),
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                  color: color.withOpacity(.4),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6))
-            ],
-          ),
-          child: Stack(children: [
-            // Background pattern
-            Positioned(
-              right: -20,
-              top: -20,
-              child: Container(
-                width: 140,
-                height: 140,
-                decoration: BoxDecoration(
-                  color: accent.withOpacity(.15),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-            Positioned(
-              right: 30,
-              bottom: -30,
-              child: Container(
-                width: 100,
-                height: 100,
-                decoration: BoxDecoration(
-                  color: accent.withOpacity(.1),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(children: [
-                      Icon(_divisionIcon(widget.division['id'] as String),
-                          size: 36, color: Colors.white),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(.12),
-                          borderRadius: BorderRadius.circular(100),
-                        ),
-                        child: Row(children: [
-                          Text('Book now',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                  letterSpacing: 0.4)),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.arrow_forward_rounded,
-                              color: Colors.white, size: 14),
-                        ]),
-                      ),
-                    ]),
-                    const SizedBox(height: 14),
-
-                    Text(
-                      widget.division['title'] as String,
-                      style: GoogleFonts.poppins(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          letterSpacing: 0.5),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      widget.division['subtitle'] as String,
-                      style: GoogleFonts.inter(
-                          fontSize: 12,
-                          color: Colors.white60,
-                          fontWeight: FontWeight.w300),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Service chips
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: svcs
-                          .take(4)
-                          .map((s) => Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withOpacity(.1),
-                                  borderRadius: BorderRadius.circular(100),
-                                  border: Border.all(
-                                      color: Colors.white.withOpacity(.15)),
-                                ),
-                                child: Text(
-                                  s,
-                                  style: GoogleFonts.inter(
-                                      fontSize: 11,
-                                      color: Colors.white70,
-                                      fontWeight: FontWeight.w400),
-                                ),
-                              ))
-                          .toList(),
-                    ),
-                  ]),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-// ══════════════════════════════════════════
-// ANIMATED STAT BOX (count-up)
-// ══════════════════════════════════════════
-class _AnimatedStatBox extends StatefulWidget {
-  final int value;
-  final String label;
-  const _AnimatedStatBox({required this.value, required this.label});
-  @override
-  State<_AnimatedStatBox> createState() => _AnimatedStatBoxState();
-}
-
-class _AnimatedStatBoxState extends State<_AnimatedStatBox>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  late Animation<double> _count;
-  int _prevValue = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 900));
-    _count = Tween<double>(begin: 0, end: widget.value.toDouble())
-        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
-    Future.delayed(const Duration(milliseconds: 300), () {
-      if (mounted) _ctrl.forward();
-    });
-    _prevValue = widget.value;
-  }
-
-  @override
-  void didUpdateWidget(_AnimatedStatBox old) {
-    super.didUpdateWidget(old);
-    if (old.value != widget.value) {
-      _count = Tween<double>(
-              begin: _prevValue.toDouble(), end: widget.value.toDouble())
-          .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
-      _ctrl.reset();
-      _ctrl.forward();
-      _prevValue = widget.value;
-    }
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(.06),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: Colors.white.withOpacity(.07)),
-          ),
-          child: Column(children: [
-            AnimatedBuilder(
-              animation: _count,
-              builder: (_, __) => Text(
-                '${_count.value.round()}',
-                style: GoogleFonts.poppins(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.gold,
-                    height: 1),
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(widget.label,
-                style: GoogleFonts.inter(fontSize: 9, color: Colors.white38)),
-          ]),
-        ),
-      );
-}
-
-// ══════════════════════════════════════════
-// STAT BOX (raw string — for 24/7)
-// ══════════════════════════════════════════
-class _StatBoxRaw extends StatelessWidget {
-  final String value;
-  final String label;
-  const _StatBoxRaw({required this.value, required this.label});
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(.06),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: Colors.white.withOpacity(.07)),
-          ),
-          child: Column(children: [
-            Text(value,
-                style: GoogleFonts.poppins(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.gold,
-                    height: 1)),
-            const SizedBox(height: 2),
-            Text(label,
-                style: GoogleFonts.inter(fontSize: 9, color: Colors.white38)),
-          ]),
-        ),
-      );
-}
-
-// ══════════════════════════════════════════
 // SEARCH RESULT TILE
 // ══════════════════════════════════════════
 class _SearchResultTile extends StatelessWidget {
@@ -1458,4 +1427,115 @@ class _PulseCircleBtnState extends State<_PulseCircleBtn>
           ),
         ),
       );
+}
+
+// ══════════════════════════════════════════
+// HEADER STAT (Services / Upcoming / New messages)
+// ══════════════════════════════════════════
+class _HeaderStat extends StatelessWidget {
+  final String value, label;
+  final bool highlight;
+  final VoidCallback onTap;
+  const _HeaderStat(
+      {required this.value,
+      required this.label,
+      required this.onTap,
+      this.highlight = false});
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+            decoration: BoxDecoration(
+              color: highlight
+                  ? AppTheme.gold.withValues(alpha: .18)
+                  : Colors.white.withValues(alpha: .08),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                  color: highlight
+                      ? AppTheme.gold.withValues(alpha: .5)
+                      : Colors.white.withValues(alpha: .1)),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(value,
+                  style: GoogleFonts.poppins(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.gold,
+                      height: 1.1)),
+              const SizedBox(height: 2),
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                      fontSize: 11.5, color: Colors.white70)),
+            ]),
+          ),
+        ),
+      );
+}
+
+// ══════════════════════════════════════════
+// DIVISION TILE (compact card in the 2-column grid)
+// ══════════════════════════════════════════
+class _DivisionTile extends StatelessWidget {
+  final Map<String, dynamic> division;
+  final VoidCallback onTap;
+  const _DivisionTile({required this.division, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = division['accent'] as Color;
+    final subtitle = (division['subtitle'] as String).replaceAll(' · ', ', ');
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 132,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppTheme.white,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withValues(alpha: .05),
+                blurRadius: 14,
+                offset: const Offset(0, 5))
+          ],
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(_divisionIcon(division['id'] as String),
+                  color: accent, size: 20),
+            ),
+            const Spacer(),
+            Icon(Icons.arrow_forward_rounded,
+                size: 18, color: AppTheme.textMute),
+          ]),
+          const Spacer(),
+          Text(division['title'] as String,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.navy)),
+          const SizedBox(height: 2),
+          Text(subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                  fontSize: 11.5, color: AppTheme.textMid, height: 1.25)),
+        ]),
+      ),
+    );
+  }
 }

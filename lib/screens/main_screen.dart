@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../widgets/bottom_nav.dart';
 import '../services/session_control.dart';
 import '../theme/app_theme.dart';
@@ -27,6 +28,13 @@ class MainScreen extends StatefulWidget {
   final String role;
   const MainScreen({super.key, this.role = 'customer'});
 
+  /// Lets other screens switch the bottom tab (customer: 0 Home, 1 Services,
+  /// 2 Bookings, 3 Chat, 4 Profile).
+  static final tab = ValueNotifier<int>(0);
+
+  /// When the customer last opened Chat (for the "new messages" count).
+  static final chatSeenAt = ValueNotifier<DateTime?>(null);
+
   @override
   State<MainScreen> createState() => _MainScreenState();
 }
@@ -45,6 +53,14 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _role = widget.role;
+    MainScreen.tab.value = 0;
+    MainScreen.tab.addListener(_onTabRequest);
+    SharedPreferences.getInstance().then((p) {
+      final ms = p.getInt(_chatSeenKey);
+      if (ms != null && MainScreen.chatSeenAt.value == null) {
+        MainScreen.chatSeenAt.value = DateTime.fromMillisecondsSinceEpoch(ms);
+      }
+    });
 
     // If admin redirect immediately
     if (_role == 'admin') {
@@ -62,6 +78,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    MainScreen.tab.removeListener(_onTabRequest);
     super.dispose();
   }
 
@@ -147,6 +164,24 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         ];
   }
 
+  static const _chatSeenKey = 'chat_seen_at';
+
+  void _onTabRequest() {
+    if (mounted && MainScreen.tab.value != _index) _selectTab(MainScreen.tab.value);
+  }
+
+  void _selectTab(int i) {
+    setState(() => _index = i);
+    MainScreen.tab.value = i;
+    final screens = _screens;
+    if (_role != 'staff' && i < screens.length && screens[i] is ChatScreen) {
+      final now = DateTime.now();
+      MainScreen.chatSeenAt.value = now;
+      SharedPreferences.getInstance()
+          .then((p) => p.setInt(_chatSeenKey, now.millisecondsSinceEpoch));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // Admin: show loader while redirecting
@@ -171,7 +206,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
           currentIndex: safeIdx,
           showChat:     _role == 'staff' ? true : _emailVerified,
           role:         _role,
-          onTap:        (i) => setState(() => _index = i),
+          onTap:        _selectTab,
         ),
       ),
     );
