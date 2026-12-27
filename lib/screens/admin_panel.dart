@@ -24,9 +24,7 @@ class AdminPanel extends StatefulWidget {
   State<AdminPanel> createState() => _AdminPanelState();
 }
 
-class _AdminPanelState extends State<AdminPanel> with WidgetsBindingObserver {
-  DateTime? _pausedAt;
-
+class _AdminPanelState extends State<AdminPanel> {
   /// Which page is showing (see [_pages]); visited pages stay alive.
   int _page = 0;
   final Set<int> _visited = {0};
@@ -72,7 +70,6 @@ class _AdminPanelState extends State<AdminPanel> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _open++;
     _syncSession();
     PushService.init(); // phone push notifications
@@ -115,24 +112,9 @@ class _AdminPanelState extends State<AdminPanel> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _open--;
     _syncSession();
     super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
-      _pausedAt ??= DateTime.now();
-    } else if (state == AppLifecycleState.resumed) {
-      final p = _pausedAt;
-      _pausedAt = null;
-      if (p != null && DateTime.now().difference(p) >= kAutoSignOutThreshold) {
-        performForceSignOut(context);
-      }
-    }
   }
 
   void _go(int page) => setState(() {

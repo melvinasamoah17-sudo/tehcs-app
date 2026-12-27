@@ -1,12 +1,60 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../screens/auth/login_screen.dart';
 
-/// How long the app can sit in the background before we sign the user
-/// out automatically for security. Applies on both Android and iOS —
-/// didChangeAppLifecycleState fires the same way on both platforms.
-const Duration kAutoSignOutThreshold = Duration(minutes: 4);
+/// How long the app can be closed or in the background before the user is
+/// signed out automatically. This is the only place the limit is set.
+const Duration kAutoSignOutThreshold = Duration(minutes: 5);
+
+/// Remembers when the app was last in use. The time is saved on the phone, so
+/// it survives the app being closed completely, not just minimised.
+class SessionTimeout {
+  static const _key = 'session_left_at';
+  static DateTime? _leftAt;
+
+  /// The app left the foreground. Only the first call counts: Android and iOS
+  /// report several states on the way out, and again on the way back in.
+  static Future<void> markLeft({DateTime? now}) async {
+    if (_leftAt != null) return;
+    final leftAt = _leftAt = now ?? DateTime.now();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_key, leftAt.millisecondsSinceEpoch);
+    } catch (e) {
+      debugPrint('Could not save session time: $e');
+    }
+  }
+
+  /// How long the app has been away, while it is still in memory.
+  static Duration get awaySoFar => _leftAt == null
+      ? Duration.zero
+      : DateTime.now().difference(_leftAt!);
+
+  /// The app is in use again. Returns true if it was away too long, and
+  /// clears the saved time.
+  static Future<bool> returnedTooLate({DateTime? now}) async {
+    var leftAt = _leftAt;
+    _leftAt = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getInt(_key);
+      if (leftAt == null && saved != null) {
+        leftAt = DateTime.fromMillisecondsSinceEpoch(saved);
+      }
+      await prefs.remove(_key);
+    } catch (e) {
+      debugPrint('Could not read session time: $e');
+    }
+    return leftAt != null &&
+        (now ?? DateTime.now()).difference(leftAt) >= kAutoSignOutThreshold;
+  }
+
+  /// Forgets the in-memory time, as closing the app does.
+  @visibleForTesting
+  static void simulateAppClosed() => _leftAt = null;
+}
 
 /// Signs the current user out and sends them back to the login screen,
 /// clearing the navigation stack.

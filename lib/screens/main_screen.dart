@@ -42,7 +42,6 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   int      _index         = 0;
   bool     _emailVerified = FirebaseAuth.instance.currentUser?.emailVerified ?? false;
-  DateTime? _pausedAt;
 
   // ── Role resolved from Firestore (in case of cold start) ──
   String   _role          = 'customer';
@@ -102,22 +101,10 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     }
   }
 
-  // ── App lifecycle — session timeout + re-check verification ──
+  // ── App lifecycle — re-check verification ──
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
-      _pausedAt ??= DateTime.now();
-    } else if (state == AppLifecycleState.resumed) {
-      final pausedAt = _pausedAt;
-      _pausedAt = null;
-      if (pausedAt != null &&
-          DateTime.now().difference(pausedAt) >= kAutoSignOutThreshold) {
-        performForceSignOut(context);
-        return;
-      }
-      _refreshVerification();
-    }
+    if (state == AppLifecycleState.resumed) _refreshVerification();
   }
 
   Future<void> _refreshVerification() async {

@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import 'auth/login_screen.dart';
+import '../services/face_login.dart';
 import '../services/chat_service.dart';
 import '../services/auth_routing.dart';
 import '../services/contact_helper.dart';
@@ -342,6 +343,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await batch.commit();
 
       await user.delete();
+      await FaceLogin.clear();
       await FirebaseAuth.instance.signOut();
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(

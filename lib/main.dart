@@ -12,7 +12,10 @@ import 'theme/app_theme.dart';
 import 'theme/dash_theme.dart';
 import 'screens/splash_screen.dart';
 import 'screens/auth/login_screen.dart';
+import 'screens/auth/lock_screen.dart';
+import 'services/app_lock.dart';
 import 'services/call_service.dart';
+import 'services/session_control.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +48,21 @@ void main() async {
     firebaseError = e.toString();
   }
 
+  // The app was closed: sign out before the first screen if it was too long ago.
+  if (firebaseError == null) {
+    final expired = await SessionTimeout.returnedTooLate();
+    if (expired && FirebaseAuth.instance.currentUser != null) {
+      try {
+        await FirebaseAuth.instance.signOut();
+      } catch (e) {
+        debugPrint('Auto sign-out failed: $e');
+      }
+    }
+    // Still signed in: ask for a face or fingerprint check first.
+    await AppLock.refreshSupport();
+    if (FirebaseAuth.instance.currentUser != null) AppLock.lock();
+  }
+
   await ThemeController.load(); // admin/staff day-night choice
 
   runApp(TEHCSApp(firebaseError: firebaseError));
@@ -62,11 +80,7 @@ class TEHCSApp extends StatefulWidget {
 }
 
 class _TEHCSAppState extends State<TEHCSApp> with WidgetsBindingObserver {
-  // 5 minutes in seconds
-  static const _timeoutDuration = Duration(minutes: 5);
-
   Timer? _sessionTimer;
-  DateTime? _backgroundedAt;
 
   @override
   void initState() {
@@ -89,23 +103,20 @@ class _TEHCSAppState extends State<TEHCSApp> with WidgetsBindingObserver {
       case AppLifecycleState.paused:
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
-        // App went to background — record the time
-        _backgroundedAt = DateTime.now();
-        _sessionTimer?.cancel();
-        _sessionTimer = Timer(_timeoutDuration, _handleTimeout);
+        // App left the foreground: save the time and start the countdown.
+        // These states also fire on the way back in, so only start it once.
+        SessionTimeout.markLeft();
+        _sessionTimer ??= Timer(kAutoSignOutThreshold, _handleTimeout);
         break;
 
       case AppLifecycleState.resumed:
-        // App came back — check if we already timed out
+        // App came back: the phone may have paused the timer, so check the time.
         _sessionTimer?.cancel();
         _sessionTimer = null;
-        if (_backgroundedAt != null) {
-          final elapsed = DateTime.now().difference(_backgroundedAt!);
-          if (elapsed >= _timeoutDuration) {
-            _handleTimeout();
-          }
-        }
-        _backgroundedAt = null;
+        _lockIfAway();
+        SessionTimeout.returnedTooLate().then((expired) {
+          if (expired) _handleTimeout();
+        });
         break;
 
       case AppLifecycleState.detached:
@@ -113,17 +124,43 @@ class _TEHCSAppState extends State<TEHCSApp> with WidgetsBindingObserver {
     }
   }
 
+  /// Away for a while, but not long enough to be signed out: lock the app.
+  void _lockIfAway() {
+    if (widget.firebaseError != null) return;
+    final away = SessionTimeout.awaySoFar;
+    if (away >= kAppLockThreshold &&
+        away < kAutoSignOutThreshold &&
+        !CallService.inCall &&
+        FirebaseAuth.instance.currentUser != null) {
+      AppLock.lock();
+    }
+    AppLock.refreshSupport(); // in case a screen lock was added or removed
+  }
+
+  /// Back must not move the screens hidden behind the lock.
+  @override
+  Future<bool> didPopRoute() async {
+    if (!AppLockGate.covering) return false;
+    SystemNavigator.pop();
+    return true;
+  }
+
   Future<void> _handleTimeout() async {
     // Only sign out if someone is actually signed in
     if (FirebaseAuth.instance.currentUser == null) return;
     // Never cut someone off mid-call.
     if (CallService.inCall) return;
+    await _signOutToLogin();
+  }
+
+  Future<void> _signOutToLogin() async {
     await FirebaseAuth.instance.signOut();
     // Navigate to login, clearing the entire stack
     _navigatorKey.currentState?.pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
       (_) => false,
     );
+    AppLock.unlock();
   }
 
   @override
@@ -134,6 +171,8 @@ class _TEHCSAppState extends State<TEHCSApp> with WidgetsBindingObserver {
         title: 'TEHCS',
         debugShowCheckedModeBanner: false,
         navigatorKey: _navigatorKey,
+        builder: (_, child) =>
+            AppLockGate(onSignOut: _signOutToLogin, child: child!),
         theme: AppTheme.theme,
         darkTheme: AppTheme.dark,
         themeMode: ThemeController.isDark ? ThemeMode.dark : ThemeMode.light,

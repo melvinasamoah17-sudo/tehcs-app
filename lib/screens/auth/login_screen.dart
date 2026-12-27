@@ -6,13 +6,16 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
-import 'package:local_auth/local_auth.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
 import '../../theme/app_theme.dart';
+import '../../services/app_lock.dart';
 import '../../services/auth_routing.dart';
+import '../../services/face_login.dart';
 import '../../widgets/blur_slideshow.dart';
+import '../../widgets/face_scan.dart';
 import 'register_screen.dart';
 import 'phone_login_screen.dart';
 import '../../services/phone_auth_helper.dart';
@@ -27,14 +30,14 @@ class _LoginScreenState extends State<LoginScreen>
     with TickerProviderStateMixin {
   final _emailCtrl = TextEditingController();
   final _pwdCtrl = TextEditingController();
-  final _localAuth = LocalAuthentication();
 
   bool _obscure = true;
   bool _loading = false;
   bool _googleLoading = false;
   bool _appleLoading = false;
   bool _bioLoading = false;
-  bool _bioAvailable = false;
+  bool _useFaceNextTime = false;
+  SavedLogin? _savedLogin;
   String? _error;
 
   // ── Animation controllers ──
@@ -110,21 +113,32 @@ class _LoginScreenState extends State<LoginScreen>
     Future.delayed(
         const Duration(milliseconds: 350), () => _cardCtrl.forward());
 
-    _checkBiometrics();
+    _loadSavedLogin();
   }
 
-  // ── Check if biometrics available AND user already signed in ──
-  Future<void> _checkBiometrics() async {
-    try {
-      final canCheck = await _localAuth.canCheckBiometrics;
-      final isSupported = await _localAuth.isDeviceSupported();
-      final alreadyIn = FirebaseAuth.instance.currentUser != null;
-      if (mounted) {
-        setState(() => _bioAvailable = (canCheck || isSupported) && alreadyIn);
-      }
-    } catch (_) {
-      // biometrics not available — silently hide the button
+  /// Face scan is offered on phones; tapping it explains how to set it up.
+  bool get _faceOffered =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  Future<void> _loadSavedLogin() async {
+    final saved = await FaceLogin.load();
+    if (mounted) setState(() => _savedLogin = saved);
+  }
+
+  /// Called after a successful sign-in, if the box was ticked.
+  Future<void> _rememberLogin(SavedLogin login) async {
+    if (!_useFaceNextTime) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (!await FaceLogin.save(login)) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Face scan could not be set up on this phone.')));
     }
+  }
+
+  Future<void> _turnOffFaceLogin() async {
+    await FaceLogin.clear();
+    if (mounted) setState(() => _savedLogin = null);
   }
 
   @override
@@ -138,54 +152,129 @@ class _LoginScreenState extends State<LoginScreen>
     super.dispose();
   }
 
-  Future<void> _navigate(User user) async {
+  Future<void> _navigate(User user, {VoidCallback? beforeLeaving}) async {
     final screen = await resolveHomeScreen(user);
     if (!mounted) return;
+    beforeLeaving?.call();
     Navigator.of(context)
         .pushReplacement(MaterialPageRoute(builder: (_) => screen));
   }
 
-  // ── BIOMETRIC ──
+  // ── FACE SCAN ──
   Future<void> _signInBiometric() async {
+    final saved = _savedLogin;
+    if (FirebaseAuth.instance.currentUser == null && saved == null) {
+      setState(() => _error =
+          'To set up face scan, tick "Use face scan next time" and sign in '
+              'with your password or Google.');
+      return;
+    }
     setState(() {
       _bioLoading = true;
       _error = null;
     });
+    await AppLock.refreshSupport();
+    if (!mounted) return;
+    if (!AppLock.supported) {
+      setState(() {
+        _bioLoading = false;
+        _error = 'Set up a screen lock on this phone first (face, fingerprint '
+            'or PIN), then try again.';
+      });
+      return;
+    }
+
+    final phase = ValueNotifier(FaceScanPhase.scanning);
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => FaceScanDialog(phase: phase, onCancel: AppLock.cancel),
+    );
+    void close() {
+      if (route.isActive) route.navigator?.removeRoute(route);
+    }
+
+    Navigator.of(context).push(route);
     try {
-      final authenticated = await _localAuth.authenticate(
-        localizedReason: 'Verify your identity to sign in to TEHCS',
-        options: const AuthenticationOptions(
-          biometricOnly: false, // allows device PIN as fallback
-          stickyAuth: true,
-        ),
-      );
-      if (!authenticated) {
-        setState(() {
-          _bioLoading = false;
-        });
+      final bool passed;
+      try {
+        passed = await AppLock.authenticate(
+            reason: 'Verify your identity to sign in to TEHCS');
+      } on PlatformException catch (e) {
+        debugPrint('Face scan failed: ${e.code} ${e.message}');
+        if (mounted) setState(() => _error = AppLock.describe(e));
         return;
       }
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) {
-        setState(() {
-          _error = 'Session expired. Please sign in with your password.';
-          _bioAvailable = false;
-        });
+      if (!mounted) return;
+      if (!passed) {
+        setState(() => _error = 'Face scan was cancelled. Please try again.');
         return;
       }
-      await _navigate(user);
+      phase.value = FaceScanPhase.processing;
+      final user =
+          FirebaseAuth.instance.currentUser ?? await _signInSaved(saved!);
+      if (!mounted || user == null) return;
+      phase.value = FaceScanPhase.success;
+      await Future.delayed(const Duration(milliseconds: 600));
+      await _navigate(user, beforeLeaving: close);
+    } on FirebaseAuthMultiFactorException catch (e) {
+      close();
+      await _finishSecondStep(e);
+    } on FirebaseAuthException catch (e) {
+      const outdated = {
+        'invalid-credential',
+        'wrong-password',
+        'user-not-found',
+        'user-disabled',
+      };
+      if (outdated.contains(e.code)) await _turnOffFaceLogin();
+      if (!mounted) return;
+      setState(() => _error = outdated.contains(e.code)
+          ? 'Your saved login no longer works. Please sign in with your '
+              'password to set up face scan again.'
+          : switch (e.code) {
+              'too-many-requests' => 'Too many attempts. Please wait.',
+              'network-request-failed' => 'No internet connection.',
+              _ => 'Sign-in failed. Please try again.',
+            });
     } catch (e) {
-      setState(() => _error = 'Biometric authentication failed.');
+      debugPrint('Face scan sign-in failed: ${e.runtimeType}');
+      if (mounted) setState(() => _error = 'Sign-in failed. Please try again.');
     } finally {
+      close();
       if (mounted) setState(() => _bioLoading = false);
     }
   }
 
+  /// Signs in with the login kept for face scan. Null if the user backed out.
+  Future<User?> _signInSaved(SavedLogin saved) async {
+    final auth = FirebaseAuth.instance;
+    if (!saved.isGoogle) {
+      final cred = await auth.signInWithEmailAndPassword(
+          email: saved.email, password: saved.password!);
+      return cred.user;
+    }
+    final google = GoogleSignIn();
+    var account = await google.signInSilently();
+    if (account != null && account.email != saved.email) {
+      await google.signOut();
+      account = null;
+    }
+    account ??= await google.signIn();
+    if (account == null) return null;
+    final tokens = await account.authentication;
+    final cred = await auth.signInWithCredential(GoogleAuthProvider.credential(
+        accessToken: tokens.accessToken, idToken: tokens.idToken));
+    return cred.user;
+  }
+
   // ── SMS second step (admin 2-step verification) ──
-  Future<void> _finishSecondStep(FirebaseAuthMultiFactorException e) async {
+  Future<void> _finishSecondStep(FirebaseAuthMultiFactorException e,
+      {SavedLogin? login}) async {
     try {
       final user = await PhoneAuthHelper.resolveSignIn(context, e);
       if (user != null) {
+        if (login != null) await _rememberLogin(login);
         await _navigate(user);
       } else if (mounted) {
         setState(() => _error = 'Sign-in cancelled.');
@@ -210,9 +299,10 @@ class _LoginScreenState extends State<LoginScreen>
     try {
       final cred = await FirebaseAuth.instance
           .signInWithEmailAndPassword(email: email, password: pwd);
+      await _rememberLogin(SavedLogin.password(email, pwd));
       await _navigate(cred.user!);
     } on FirebaseAuthMultiFactorException catch (e) {
-      await _finishSecondStep(e);
+      await _finishSecondStep(e, login: SavedLogin.password(email, pwd));
     } on FirebaseAuthException catch (e) {
       setState(() {
         _error = switch (e.code) {
@@ -235,6 +325,7 @@ class _LoginScreenState extends State<LoginScreen>
       _googleLoading = true;
       _error = null;
     });
+    SavedLogin? login;
     try {
       await GoogleSignIn().signOut();
       final googleUser = await GoogleSignIn().signIn();
@@ -242,15 +333,17 @@ class _LoginScreenState extends State<LoginScreen>
         setState(() => _googleLoading = false);
         return;
       }
+      login = SavedLogin.google(googleUser.email);
       final auth = await googleUser.authentication;
       final cred = GoogleAuthProvider.credential(
         accessToken: auth.accessToken,
         idToken: auth.idToken,
       );
       final result = await FirebaseAuth.instance.signInWithCredential(cred);
+      await _rememberLogin(login);
       await _navigate(result.user!);
     } on FirebaseAuthMultiFactorException catch (e) {
-      await _finishSecondStep(e);
+      await _finishSecondStep(e, login: login);
     } on FirebaseAuthException catch (e) {
       setState(() => _error = e.message ?? 'Google sign-in failed.');
     } catch (e) {
@@ -390,7 +483,8 @@ class _LoginScreenState extends State<LoginScreen>
       setState(() => _loading = false);
       final msg = switch (e.code) {
         'user-not-found' => 'No account found for $email.',
-        'invalid-email' || 'missing-email' =>
+        'invalid-email' ||
+        'missing-email' =>
           'That doesn\'t look like a valid email.',
         'too-many-requests' => 'Too many attempts. Please wait a moment.',
         'network-request-failed' =>
@@ -630,7 +724,7 @@ class _LoginScreenState extends State<LoginScreen>
                                   const SizedBox(height: 20),
 
                                   // ── Biometric quick-access (animated glow) ──
-                                  if (_bioAvailable) ...[
+                                  if (_faceOffered) ...[
                                     AnimatedBuilder(
                                       animation: _bioGlowAnim,
                                       builder: (_, child) => Container(
@@ -684,11 +778,12 @@ class _LoginScreenState extends State<LoginScreen>
                                                   mainAxisAlignment:
                                                       MainAxisAlignment.center,
                                                   children: [
-                                                    // Fingerprint icon pulses
+                                                    // Face icon pulses
                                                     AnimatedBuilder(
                                                       animation: _bioGlowAnim,
                                                       builder: (_, __) => Icon(
-                                                        Icons.fingerprint,
+                                                        Icons
+                                                            .face_unlock_outlined,
                                                         color: AppTheme.gold
                                                             .withOpacity(0.6 +
                                                                 _bioGlowAnim
@@ -699,7 +794,7 @@ class _LoginScreenState extends State<LoginScreen>
                                                     ),
                                                     const SizedBox(width: 10),
                                                     Text(
-                                                        'Sign in with Biometrics',
+                                                        'Sign in with face scan',
                                                         style: GoogleFonts
                                                             .barlowCondensed(
                                                           fontSize: 16,
@@ -713,7 +808,32 @@ class _LoginScreenState extends State<LoginScreen>
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(height: 16),
+                                    if (_savedLogin case final saved?)
+                                      Wrap(
+                                        alignment: WrapAlignment.center,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(saved.maskedEmail,
+                                              style: GoogleFonts.nunito(
+                                                  fontSize: 13,
+                                                  color: Colors.white70)),
+                                          TextButton(
+                                            onPressed: _bioLoading
+                                                ? null
+                                                : _turnOffFaceLogin,
+                                            style: TextButton.styleFrom(
+                                                foregroundColor: AppTheme.gold),
+                                            child: Text('Turn off',
+                                                style: GoogleFonts.nunito(
+                                                    fontSize: 13,
+                                                    fontWeight:
+                                                        FontWeight.w700)),
+                                          ),
+                                        ],
+                                      )
+                                    else
+                                      const SizedBox(height: 16),
                                     Row(children: [
                                       Expanded(
                                           child: Divider(
@@ -778,22 +898,70 @@ class _LoginScreenState extends State<LoginScreen>
                                   ),
                                   const SizedBox(height: 6),
 
-                                  // ── Forgot password ──
-                                  Align(
-                                    alignment: Alignment.centerRight,
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: _loading ? null : _forgotPassword,
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 10),
-                                        child: Text('Forgot password?',
-                                            style: GoogleFonts.nunito(
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.w700,
-                                                color: AppTheme.gold)),
-                                      ),
-                                    ),
+                                  // ── Face scan opt-in + forgot password ──
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: Wrap(
+                                        alignment: _faceOffered
+                                            ? WrapAlignment.spaceBetween
+                                            : WrapAlignment.end,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          if (_faceOffered)
+                                            InkWell(
+                                              onTap: () => setState(() =>
+                                                  _useFaceNextTime =
+                                                      !_useFaceNextTime),
+                                              child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Checkbox(
+                                                      value: _useFaceNextTime,
+                                                      onChanged: (v) =>
+                                                          setState(() =>
+                                                              _useFaceNextTime =
+                                                                  v ?? false),
+                                                      activeColor:
+                                                          AppTheme.gold,
+                                                      checkColor: Colors.black,
+                                                      side: const BorderSide(
+                                                          color: Colors.white70,
+                                                          width: 1.5),
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                    ),
+                                                    Flexible(
+                                                      child: Text(
+                                                          'Use face scan next time',
+                                                          style: GoogleFonts
+                                                              .nunito(
+                                                                  fontSize: 13,
+                                                                  color: Colors
+                                                                      .white70)),
+                                                    ),
+                                                  ]),
+                                            ),
+                                          GestureDetector(
+                                            behavior: HitTestBehavior.opaque,
+                                            onTap: _loading
+                                                ? null
+                                                : _forgotPassword,
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 10),
+                                              child: Text('Forgot password?',
+                                                  style: GoogleFonts.nunito(
+                                                      fontSize: 13,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: AppTheme.gold)),
+                                            ),
+                                          ),
+                                        ]),
                                   ),
                                   const SizedBox(height: 18),
 

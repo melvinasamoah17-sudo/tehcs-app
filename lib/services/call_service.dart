@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../screens/call/call_screen.dart';
@@ -26,7 +27,10 @@ class CallService {
   static final Set<String> _handled = {};
 
   /// True while a call (incoming, outgoing or active) is on screen.
-  static bool inCall = false;
+  static bool get inCall => _inCall.value;
+  static set inCall(bool value) => _inCall.value = value;
+  static final _inCall = ValueNotifier<bool>(false);
+  static ValueListenable<bool> get inCallChanges => _inCall;
 
   static CollectionReference<Map<String, dynamic>> get calls =>
       FirebaseFirestore.instance.collection('calls');
