@@ -16,7 +16,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 45
     environment:
-      flutter: 3.44.1
+      flutter: 3.50.4
       xcode: latest
       cocoapods: default
       groups:
@@ -28,10 +28,23 @@ workflows:
         script: cd ios && pod install --repo-update
       - name: Build simulator app
         script: |
-          flutter build ios --simulator --debug
-          cd build/ios/iphonesimulator && zip -r "$CM_BUILD_DIR/TEHCS-simulator.zip" Runner.app
+          set -eo pipefail
+          LOG="$CM_BUILD_DIR/ios-simulator-build.log"
+          { sw_vers; xcodebuild -version; xcrun simctl list runtimes; } 2>&1 | tee "$LOG"
+          # Flutter hides many Xcode errors, so keep the full log and show
+          # the useful lines when the build fails.
+          if ! flutter build ios --simulator --debug --verbose >> "$LOG" 2>&1; then
+            echo "===== ERRORS ====="
+            grep -nE "error:|fatal:|Undefined symbol|BUILD FAILED|PhaseScriptExecution failed" "$LOG" | cut -c1-600 | head -40 || true
+            echo "===== END OF LOG ====="
+            tail -n 80 "$LOG" | cut -c1-600
+            exit 1
+          fi
+          cd build/ios/iphonesimulator
+          zip -qr "$CM_BUILD_DIR/TEHCS-simulator.zip" Runner.app
     artifacts:
       - TEHCS-simulator.zip
+      - ios-simulator-build.log
     publishing:
       email:
         recipients:
@@ -44,7 +57,7 @@ workflows:
     integrations:
       app_store_connect: TEHCS App Store Connect
     environment:
-      flutter: 3.44.1
+      flutter: 3.50.4
       xcode: latest
       cocoapods: default
       groups:
