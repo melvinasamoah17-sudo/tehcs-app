@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -9,13 +10,20 @@ import '../models/booking.dart';
 import 'cleaning/cleaning_home_screen.dart';
 import 'homecare/homecare_home_screen.dart';
 import 'construction/construction_home_screen.dart';
+import 'construction/quote_sheet.dart';
 import 'booking_screen.dart';
 import 'services_screen.dart';
+import 'store/store_screen.dart';
 import 'package:intl/intl.dart';
 import 'main_screen.dart';
 import 'game/game_common.dart';
 import 'game/games_hub_screen.dart';
 import '../services/contact_helper.dart';
+import '../services/customer_notices.dart';
+import '../services/region_service.dart';
+import '../services/store_service.dart';
+import '../widgets/customer_notification_bell.dart';
+import '../widgets/region_picker.dart';
 import '../widgets/review_sheet.dart';
 
 IconData _divisionIcon(String id) => switch (id) {
@@ -24,6 +32,7 @@ IconData _divisionIcon(String id) => switch (id) {
       'medical' => Icons.medical_services,
       'nonmedical' => Icons.volunteer_activism,
       'construction' => Icons.construction,
+      'store' => Icons.storefront_rounded,
       _ => Icons.star,
     };
 
@@ -33,6 +42,7 @@ String _divisionCategory(String id) => switch (id) {
       'medical' => 'Medical',
       'nonmedical' => 'Non-Medical',
       'construction' => 'Construction',
+      'store' => 'Store',
       _ => '',
     };
 
@@ -42,18 +52,15 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
+class _HomeScreenState extends State<HomeScreen> {
   final _searchCtrl = TextEditingController();
   String _query = '';
 
-  // ── Animation controllers ──
-  late AnimationController _heroCtrl;
-  late AnimationController _sheetCtrl;
+  // One live query per place that shows it.
+  Stream<QuerySnapshot>? _statChats, _statBookings;
 
-  late Animation<double> _heroFade;
-  late Animation<Offset> _heroSlide;
-  late Animation<double> _sheetFade;
-  late Animation<Offset> _sheetSlide;
+  /// Announcements and login welcomes shown under the bell.
+  CustomerNotices? _notices;
 
   String get _greeting {
     final h = DateTime.now().hour;
@@ -72,6 +79,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final _divisions = [
     {
       'id': 'cleaning',
+      'photo': 'assets/images/ad_5.jpg',
+      'crop': const Alignment(0, -.75),
       'emoji': '🧹',
       'title': 'Cleaning Services',
       'subtitle': 'House · Office · Deep Clean · End of Tenancy',
@@ -88,6 +97,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     },
     {
       'id': 'homecare',
+      'photo': 'assets/images/ad_3.jpg',
+      'crop': const Alignment(0, -.65),
       'emoji': '❤️',
       'title': 'Home Care',
       'subtitle': 'Personal Care · Senior Care · Live-in · Night Care',
@@ -104,6 +115,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     },
     {
       'id': 'medical',
+      'photo': 'assets/images/ad_6.jpg',
+      'crop': const Alignment(0, -.89),
+      'zoom': 1.7,
       'emoji': '🩺',
       'title': 'Medical Services',
       'subtitle': 'Doctors · Nursing · Wound Care · Therapy',
@@ -120,6 +134,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     },
     {
       'id': 'nonmedical',
+      'photo': 'assets/images/ad_2.jpg',
+      'crop': const Alignment(0, -.5),
       'emoji': '🤝',
       'title': 'Non-Medical Services',
       'subtitle': 'Childcare · Errands · Delivery · Events · Moving',
@@ -137,6 +153,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     },
     {
       'id': 'construction',
+      'photo': 'assets/images/ad_4.jpg',
+      'crop': const Alignment(0, -.4),
       'emoji': '🏗️',
       'title': 'Construction',
       'subtitle': 'Plumbing · Electrical · Building · Renovation',
@@ -151,39 +169,35 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         'Landscaping'
       ],
     },
+    {
+      'id': 'store',
+      'title': 'Twitchempire Store',
+      'subtitle': 'Cereals · Rice · Canned foods · Drinks',
+      'emoji': '🛒',
+      'color': const Color(0xFF5C4108),
+      'accent': AppTheme.goldDark,
+      'services': <String>[], // products come from the store itself
+    },
   ];
 
   @override
   void initState() {
     super.initState();
 
-    // Hero fade + slide
-    _heroCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 700));
-    _heroFade = CurvedAnimation(parent: _heroCtrl, curve: Curves.easeOut);
-    _heroSlide = Tween<Offset>(begin: const Offset(0, -0.08), end: Offset.zero)
-        .animate(
-            CurvedAnimation(parent: _heroCtrl, curve: Curves.easeOutCubic));
-
-    // White sheet slides up after the header
-    _sheetCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 650));
-    _sheetFade = CurvedAnimation(parent: _sheetCtrl, curve: Curves.easeOut);
-    _sheetSlide = Tween<Offset>(begin: const Offset(0, 0.06), end: Offset.zero)
-        .animate(
-            CurvedAnimation(parent: _sheetCtrl, curve: Curves.easeOutCubic));
-
-    _heroCtrl.forward();
-    Future.delayed(const Duration(milliseconds: 200), () {
-      if (mounted) _sheetCtrl.forward();
-    });
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final uid = user.uid;
+    _notices = CustomerNotices.forUser(user, _firstName)..start();
+    final db = FirebaseFirestore.instance;
+    _statChats = db.collection('chats').where('uid', isEqualTo: uid).snapshots();
+    _statBookings =
+        db.collection('bookings').where('uid', isEqualTo: uid).snapshots();
   }
 
   @override
   void dispose() {
     _searchCtrl.dispose();
-    _heroCtrl.dispose();
-    _sheetCtrl.dispose();
+    _notices?.dispose();
     super.dispose();
   }
 
@@ -207,6 +221,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         screen = const ServicesScreen(
             initialCategory: 'Non-Medical', showBack: true);
         break;
+      case 'store':
+        openStore(context);
+        return;
       default:
         return;
     }
@@ -228,73 +245,69 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
 
-    return Scaffold(
-      backgroundColor: AppTheme.navyDark,
-      body: CustomScrollView(
-        slivers: [
-          // ── HERO + STATS (one navy gradient) ──
-          SliverToBoxAdapter(
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [AppTheme.navy, AppTheme.navyDark],
-                ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark
+          .copyWith(statusBarColor: Colors.transparent),
+      child: Scaffold(
+        backgroundColor: AppTheme.white,
+        drawer: _buildMenu(),
+        body: SafeArea(
+          bottom: false,
+          child: Column(children: [
+            _buildTopBar(uid),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 24),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildGreeting(),
+                      _buildSearchBar(),
+                      if (_query.isNotEmpty)
+                        _buildSearchResults()
+                      else ...[
+                        _AdCarousel(onOpen: _openById),
+                        _sectionTitle('Categories',
+                            action: 'View all',
+                            onAction: () => MainScreen.tab.value = 1),
+                        ValueListenableBuilder(
+                          valueListenable: StoreService.instance.products,
+                          builder: (_, __, ___) => _buildCategoryGrid(),
+                        ),
+                        _sectionTitle('Top services',
+                            action: 'View all',
+                            onAction: () => MainScreen.tab.value = 1),
+                        _buildTopServices(),
+                        _sectionTitle('New in the store',
+                            action: 'Shop now',
+                            onAction: () => openStore(context)),
+                        const StoreHomeStrip(),
+                        const SizedBox(height: 20),
+                        _buildStats(uid),
+                        if (uid != null) ...[
+                          _sectionTitle('Next visit',
+                              action: 'See all',
+                              onAction: () => MainScreen.tab.value = 2),
+                          _buildNextVisit(uid),
+                        ],
+                        const SizedBox(height: 16),
+                        _buildQuickActions(),
+                        _sectionTitle('Play & relax',
+                            action: 'All games', onAction: _openGames),
+                        _buildGamesStrip(),
+                        if (uid != null) ...[
+                          _sectionTitle('Recent bookings',
+                              action: 'View all',
+                              onAction: () => MainScreen.tab.value = 2),
+                          _buildRecentBookings(uid),
+                        ],
+                        _buildHelpStrip(),
+                      ],
+                    ]),
               ),
-              child: Column(children: [
-                SlideTransition(
-                  position: _heroSlide,
-                  child:
-                      FadeTransition(opacity: _heroFade, child: _buildHero()),
-                ),
-                FadeTransition(opacity: _heroFade, child: _buildStats(uid)),
-              ]),
             ),
-          ),
-
-          // ── WHITE SHEET ──
-          SliverToBoxAdapter(
-            child: Container(
-              decoration: const BoxDecoration(
-                color: AppTheme.offWhite,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              padding: const EdgeInsets.only(top: 6, bottom: 24),
-              child: _query.isNotEmpty
-                  ? _buildSearchResults()
-                  : FadeTransition(
-                      opacity: _sheetFade,
-                      child: SlideTransition(
-                        position: _sheetSlide,
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _sectionTitle('Our care divisions'),
-                              _buildDivisionGrid(),
-                              _sectionTitle('Next visit',
-                                  action: 'See all',
-                                  onAction: () => MainScreen.tab.value = 2),
-                              if (uid != null) _buildNextVisit(uid),
-                              const SizedBox(height: 16),
-                              _buildQuickActions(),
-                              _sectionTitle('Play & relax',
-                                  action: 'All games',
-                                  onAction: _openGames),
-                              _buildGamesStrip(),
-                              const SizedBox(height: 18),
-                              const _AdCarousel(),
-                              _sectionTitle('Recent bookings',
-                                  action: 'View all',
-                                  onAction: () => MainScreen.tab.value = 2),
-                              if (uid != null) _buildRecentBookings(uid),
-                              _buildHelpStrip(),
-                            ]),
-                      ),
-                    ),
-            ),
-          ),
-        ],
+          ]),
+        ),
       ),
     );
   }
@@ -302,53 +315,288 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void _openGames() => Navigator.push(
       context, MaterialPageRoute(builder: (_) => const GamesHubScreen()));
 
+  void _openById(String id) =>
+      _openDivision(_divisions.firstWhere((d) => d['id'] == id));
+
   Widget _sectionTitle(String title, {String? action, VoidCallback? onAction}) =>
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 8, 10),
+        padding: const EdgeInsets.fromLTRB(16, 18, 8, 8),
         child: Row(children: [
           Expanded(
             child: Text(title,
                 style: GoogleFonts.poppins(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.navy)),
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.navyDark)),
           ),
           if (action != null)
             TextButton(
               onPressed: onAction,
-              child: Text(action,
-                  style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.goldDark)),
+              style: TextButton.styleFrom(foregroundColor: AppTheme.blue),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(action,
+                    style: GoogleFonts.inter(
+                        fontSize: 14, fontWeight: FontWeight.w600)),
+                const SizedBox(width: 4),
+                const Icon(Icons.arrow_forward_rounded, size: 17),
+              ]),
             ),
         ]),
       );
 
   // ─────────────────────────────────────────
-  // CARE DIVISIONS (2-column grid)
+  // TOP BAR: menu, country, notifications
   // ─────────────────────────────────────────
-  Widget _buildDivisionGrid() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: LayoutBuilder(builder: (_, c) {
-        final w = (c.maxWidth - 12) / 2;
-        return Wrap(spacing: 12, runSpacing: 12, children: [
-          for (var i = 0; i < _divisions.length; i++)
-            SizedBox(
-              // The odd last card spans the full width.
-              width: i == _divisions.length - 1 && _divisions.length.isOdd
-                  ? c.maxWidth
-                  : w,
-              child: _DivisionTile(
-                division: _divisions[i],
-                onTap: () => _openDivision(_divisions[i]),
+  Widget _buildTopBar(String? uid) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+        child: Row(children: [
+          Builder(
+            builder: (ctx) => IconButton(
+              tooltip: 'Menu',
+              icon: const Icon(Icons.notes_rounded,
+                  size: 28, color: AppTheme.navyDark),
+              onPressed: () => Scaffold.of(ctx).openDrawer(),
+            ),
+          ),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: ValueListenableBuilder(
+                valueListenable: RegionService.notifier,
+                builder: (_, region, __) => TextButton(
+                  onPressed: () => showRegionPicker(context),
+                  style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.navyDark,
+                      padding: const EdgeInsets.symmetric(horizontal: 8)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.location_on_outlined, size: 19),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(region.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                              fontSize: 15, fontWeight: FontWeight.w600)),
+                    ),
+                    const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+                  ]),
+                ),
               ),
             ),
-        ]);
-      }),
+          ),
+          CustomerNotificationBell(notices: _notices),
+        ]),
+      );
+
+  /// Counts replies from TEHCS since the customer last opened Chat.
+  Widget _unreadBuilder(
+          Stream<QuerySnapshot>? chats, Widget Function(int unread) builder) =>
+      StreamBuilder<QuerySnapshot>(
+        stream: chats,
+        builder: (_, snap) => ValueListenableBuilder<DateTime?>(
+          valueListenable: MainScreen.chatSeenAt,
+          builder: (_, seen, __) => builder((snap.data?.docs ?? []).where((d) {
+            final m = d.data() as Map;
+            if (m['from'] == 'client') return false;
+            final at = (m['createdAt'] as Timestamp?)?.toDate();
+            return at != null && (seen == null || at.isAfter(seen));
+          }).length),
+        ),
+      );
+
+  Widget _buildMenu() {
+    Widget item(IconData icon, String label, VoidCallback onTap) => Builder(
+          builder: (ctx) => ListTile(
+            leading: Icon(icon, color: AppTheme.navy),
+            title: Text(label,
+                style: GoogleFonts.inter(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.navyDark)),
+            onTap: () {
+              Scaffold.of(ctx).closeDrawer();
+              onTap();
+            },
+          ),
+        );
+    return Drawer(
+      backgroundColor: AppTheme.white,
+      child: SafeArea(
+        child: ListView(padding: const EdgeInsets.all(8), children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset('assets/images/tehcs.jpg',
+                    width: 48, height: 48, fit: BoxFit.cover),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('TEHCS',
+                          style: GoogleFonts.poppins(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.navyDark)),
+                      Text('Home Care Service',
+                          style: GoogleFonts.inter(
+                              fontSize: 13, color: AppTheme.textMid)),
+                    ]),
+              ),
+            ]),
+          ),
+          item(Icons.grid_view_outlined, 'Categories',
+              () => MainScreen.tab.value = 1),
+          item(Icons.assignment_outlined, 'Bookings',
+              () => MainScreen.tab.value = 2),
+          item(Icons.chat_bubble_outline_rounded, 'Chat',
+              () => MainScreen.openChat(context)),
+          item(Icons.request_quote_outlined, 'Request a quote',
+              () => showQuoteSheet(context)),
+          item(Icons.storefront_outlined, 'Store', () => openStore(context)),
+          item(Icons.sports_esports_outlined, 'Games', _openGames),
+          item(Icons.phone_outlined, 'Call our offices',
+              () => ContactHelper.callOffice(context)),
+          item(Icons.star_outline_rounded, 'Rate us',
+              () => showReviewSheet(context)),
+          item(Icons.person_outline_rounded, 'Account', MainScreen.openAccount),
+        ]),
+      ),
     );
   }
+
+  // ─────────────────────────────────────────
+  // GREETING + SEARCH
+  // ─────────────────────────────────────────
+  Widget _buildGreeting() => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+        child: Row(children: [
+          Flexible(
+            child: Text('$_greeting, $_firstName',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.navyDark)),
+          ),
+          const SizedBox(width: 8),
+          _WavingHand(),
+        ]),
+      );
+
+  Widget _buildSearchBar() => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+              color: AppTheme.light, borderRadius: BorderRadius.circular(12)),
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _searchCtrl,
+                textInputAction: TextInputAction.search,
+                style:
+                    GoogleFonts.inter(color: AppTheme.navyDark, fontSize: 15),
+                onChanged: (v) => setState(() => _query = v.trim()),
+                decoration: InputDecoration(
+                  hintText: 'Search for services',
+                  hintStyle:
+                      GoogleFonts.inter(color: AppTheme.textMid, fontSize: 15),
+                  prefixIcon: const Icon(Icons.search_rounded,
+                      color: AppTheme.textMid, size: 22),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.close_rounded,
+                              color: AppTheme.textMid, size: 20),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                        ),
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 15),
+                ),
+              ),
+            ),
+            Container(width: 1, height: 26, color: AppTheme.textMute),
+            IconButton(
+              tooltip: 'Browse by category',
+              icon: const Icon(Icons.tune_rounded,
+                  color: AppTheme.textMid, size: 22),
+              onPressed: () => MainScreen.tab.value = 1,
+            ),
+          ]),
+        ),
+      );
+
+  // ─────────────────────────────────────────
+  // CATEGORIES (3 per row)
+  // ─────────────────────────────────────────
+  String get _storeCaption {
+    final count = StoreService.instance.products.value?.length ?? 0;
+    return count == 0 ? 'Shop online' : '$count products';
+  }
+
+  Widget _buildCategoryGrid() {
+    final tiles = [
+      for (final d in _divisions)
+        _CategoryTile(
+          icon: _divisionIcon(d['id'] as String),
+          color: d['accent'] as Color,
+          title: _divisionCategory(d['id'] as String),
+          caption: d['id'] == 'store'
+              ? _storeCaption
+              : '${ServicesScreen.countFor(_divisionCategory(d['id'] as String))} services',
+          onTap: () => _openDivision(d),
+        ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(children: [
+        for (var row = 0; row < tiles.length; row += 3) ...[
+          if (row > 0) const SizedBox(height: 10),
+          IntrinsicHeight(
+            child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = row; i < row + 3; i++) ...[
+                    if (i > row) const SizedBox(width: 10),
+                    Expanded(child: tiles[i]),
+                  ],
+                ]),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  // ─────────────────────────────────────────
+  // TOP SERVICES (photo cards)
+  // ─────────────────────────────────────────
+  Widget _buildTopServices() => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: IntrinsicHeight(
+          child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < _divisions.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 12),
+                  _ServicePhotoCard(
+                      division: _divisions[i],
+                      onTap: () => _openDivision(_divisions[i])),
+                ],
+              ]),
+        ),
+      );
 
   // ─────────────────────────────────────────
   // NEXT VISIT
@@ -510,7 +758,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () => MainScreen.tab.value = 3,
+                    onPressed: () => MainScreen.openChat(context),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppTheme.navy,
                       side: const BorderSide(color: AppTheme.border),
@@ -536,12 +784,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         decoration: BoxDecoration(
           color: AppTheme.white,
           borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-                color: Colors.black.withValues(alpha: .05),
-                blurRadius: 14,
-                offset: const Offset(0, 5))
-          ],
+          border: Border.all(color: AppTheme.border),
         ),
         child: child,
       );
@@ -552,7 +795,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Widget _buildQuickActions() {
     final actions = [
       (Icons.calendar_month_rounded, 'Book', () => MainScreen.tab.value = 1),
-      (Icons.chat_bubble_outline_rounded, 'Chat', () => MainScreen.tab.value = 3),
+      (Icons.chat_bubble_outline_rounded, 'Chat', () => MainScreen.openChat(context)),
       (Icons.phone_outlined, 'Call', () => ContactHelper.callOffice(context)),
       (Icons.star_outline_rounded, 'Rate us', () => showReviewSheet(context)),
     ];
@@ -567,25 +810,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 decoration: BoxDecoration(
-                  color: i == 0 ? AppTheme.navy : AppTheme.white,
+                  color: i == 0 ? AppTheme.navy : AppTheme.light,
                   borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                        color: Colors.black.withValues(alpha: .04),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4))
-                  ],
                 ),
                 child: Column(children: [
                   Icon(actions[i].$1,
                       size: 22,
                       color: i == 0 ? AppTheme.gold : AppTheme.navy),
                   const SizedBox(height: 6),
-                  Text(actions[i].$2,
+                  FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(actions[i].$2,
                       style: GoogleFonts.inter(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: i == 0 ? Colors.white : AppTheme.navy)),
+                          color: i == 0 ? Colors.white : AppTheme.navy))),
                 ]),
               ),
             ),
@@ -600,8 +839,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   // ─────────────────────────────────────────
   Widget _buildGamesStrip() {
     return SizedBox(
-      height: 132,
+      height: 132 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 2),
       child: ListView.separated(
+        clipBehavior: Clip.none,
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: allGames.length,
@@ -624,188 +864,40 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   // ─────────────────────────────────────────
-  // HERO
-  // ─────────────────────────────────────────
-  Widget _buildHero() {
-    return Container(
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 22),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            // Top row
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Row(children: [
-                // Logo
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.asset(
-                    'assets/images/tehcs.jpg',
-                    width: 36,
-                    height: 36,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                          color: AppTheme.gold,
-                          borderRadius: BorderRadius.circular(8)),
-                      child: Center(
-                          child: Text('T',
-                              style: GoogleFonts.poppins(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppTheme.navyDark))),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('TEHCS',
-                      style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.white,
-                          letterSpacing: 1)),
-                  Text('Home Care Service',
-                      style: GoogleFonts.poppins(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.gold,
-                          letterSpacing: 0.8)),
-                ]),
-              ]),
-              // Notification bell
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(.1),
-                    borderRadius: BorderRadius.circular(10)),
-                child: const Icon(Icons.notifications_outlined,
-                    color: Colors.white70, size: 20),
-              ),
-            ]),
-            const SizedBox(height: 22),
-
-            // Greeting
-            Text('$_greeting,',
-                style: GoogleFonts.inter(
-                    fontSize: 13,
-                    color: Colors.white60,
-                    fontWeight: FontWeight.w300)),
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(
-                _firstName,
-                style: GoogleFonts.poppins(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.white,
-                    letterSpacing: 0.5),
-              ),
-              const SizedBox(width: 8),
-              // Animated waving hand
-              _WavingHand(),
-            ]),
-            const SizedBox(height: 16),
-
-            // Search bar
-            Container(
-              height: 46,
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(.1),
-                borderRadius: BorderRadius.circular(13),
-                border: Border.all(color: Colors.white.withOpacity(.13)),
-              ),
-              child: TextField(
-                controller: _searchCtrl,
-                style: GoogleFonts.inter(color: Colors.white, fontSize: 14),
-                onChanged: (v) => setState(() => _query = v),
-                decoration: InputDecoration(
-                  hintText: 'Search services...',
-                  hintStyle:
-                      GoogleFonts.inter(color: Colors.white38, fontSize: 14),
-                  prefixIcon:
-                      const Icon(Icons.search, color: Colors.white38, size: 20),
-                  suffixIcon: _query.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.close,
-                              color: Colors.white38, size: 18),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() => _query = '');
-                          },
-                        )
-                      : null,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 13),
-                ),
-              ),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  // ─────────────────────────────────────────
   // STATS
   // ─────────────────────────────────────────
-  Widget _buildStats(String? uid) {
-    final db = FirebaseFirestore.instance;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-      child: StreamBuilder<QuerySnapshot>(
-        stream: uid == null
-            ? null
-            : db.collection('bookings').where('uid', isEqualTo: uid).snapshots(),
-        builder: (_, bSnap) {
-          final upcoming = (bSnap.data?.docs ?? []).where((d) {
-            final st = (d.data() as Map)['status'];
-            return st == 'pending' || st == 'active';
-          }).length;
-          return StreamBuilder<QuerySnapshot>(
-            stream: uid == null
-                ? null
-                : db.collection('chats').where('uid', isEqualTo: uid).snapshots(),
-            builder: (_, cSnap) => ValueListenableBuilder<DateTime?>(
-              valueListenable: MainScreen.chatSeenAt,
-              builder: (_, seen, __) {
-                // Replies from TEHCS since the customer last opened Chat.
-                final unread = (cSnap.data?.docs ?? []).where((d) {
-                  final m = d.data() as Map;
-                  if (m['from'] == 'client') return false;
-                  final at = (m['createdAt'] as Timestamp?)?.toDate();
-                  return at != null && (seen == null || at.isAfter(seen));
-                }).length;
-                return Row(children: [
-                  _HeaderStat(
-                      value: '${_divisions.length}',
-                      label: 'Services',
-                      onTap: () => MainScreen.tab.value = 1),
-                  const SizedBox(width: 10),
-                  _HeaderStat(
-                      value: '$upcoming',
-                      label: 'Upcoming',
-                      onTap: () => MainScreen.tab.value = 2),
-                  const SizedBox(width: 10),
-                  _HeaderStat(
-                      value: '$unread',
-                      label: unread == 1 ? 'New message' : 'New messages',
-                      highlight: unread > 0,
-                      onTap: () => MainScreen.tab.value = 3),
-                ]);
-              },
-            ),
-          );
-        },
-      ),
-    );
-  }
+  Widget _buildStats(String? uid) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: StreamBuilder<QuerySnapshot>(
+          stream: _statBookings,
+          builder: (_, bSnap) {
+            final upcoming = (bSnap.data?.docs ?? []).where((d) {
+              final st = (d.data() as Map)['status'];
+              return st == 'pending' || st == 'active';
+            }).length;
+            return _unreadBuilder(
+              _statChats,
+              (unread) => Row(children: [
+                _HeaderStat(
+                    value: '${_divisions.length}',
+                    label: 'Services',
+                    onTap: () => MainScreen.tab.value = 1),
+                const SizedBox(width: 10),
+                _HeaderStat(
+                    value: '$upcoming',
+                    label: 'Upcoming',
+                    onTap: () => MainScreen.tab.value = 2),
+                const SizedBox(width: 10),
+                _HeaderStat(
+                    value: '$unread',
+                    label: unread == 1 ? 'New message' : 'New messages',
+                    highlight: unread > 0,
+                    onTap: () => MainScreen.openChat(context)),
+              ]),
+            );
+          },
+        ),
+      );
 
   // ─────────────────────────────────────────
   // SEARCH RESULTS
@@ -822,8 +914,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         .where((s) =>
             (s['name'] as String).toLowerCase().contains(_query.toLowerCase()))
         .toList();
+    final q = _query.trim().toLowerCase();
+    final products = (StoreService.instance.products.value ?? [])
+        .where((p) => '${p.name} ${p.category} store'.toLowerCase().contains(q))
+        .take(20)
+        .toList();
+    final found = allServices.length + products.length;
 
-    if (allServices.isEmpty) {
+    if (found == 0) {
       return Padding(
         padding: const EdgeInsets.all(32),
         child: Column(children: [
@@ -831,7 +929,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               size: 40, color: AppTheme.textMute),
           const SizedBox(height: 12),
           Text(
-            'No services found for "$_query"',
+            'Nothing found for "$_query"',
             textAlign: TextAlign.center,
             style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textMute),
           ),
@@ -843,7 +941,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(
-          '${allServices.length} result${allServices.length != 1 ? 's' : ''} for "$_query"',
+          '$found result${found != 1 ? 's' : ''} for "$_query"',
           style: GoogleFonts.poppins(
               fontSize: 13,
               fontWeight: FontWeight.w700,
@@ -865,6 +963,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           category: _divisionCategory(s['division'] as String)),
                     ));
               },
+            )),
+        ...products.map((p) => _SearchResultTile(
+              name: p.name,
+              icon: Icons.storefront_rounded,
+              color: AppTheme.goldDark,
+              onTap: () => openStore(context, search: p.name),
             )),
       ]),
     );
@@ -1011,7 +1115,6 @@ class _EngageCard extends StatelessWidget {
   Widget build(BuildContext context) => GestureDetector(
         onTap: onTap,
         child: Container(
-          height: 116,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -1233,37 +1336,54 @@ class _BookingTile extends StatelessWidget {
 // ══════════════════════════════════════════
 // AD CAROUSEL
 // ══════════════════════════════════════════
+class _Slide {
+  final String image, division;
+
+  /// Null for posters, which already carry their own wording.
+  final String? headline;
+  final Alignment alignment;
+  const _Slide(this.image, this.division,
+      {this.headline, this.alignment = Alignment.topCenter});
+}
+
 class _AdCarousel extends StatefulWidget {
-  const _AdCarousel();
+  final ValueChanged<String> onOpen;
+  const _AdCarousel({required this.onOpen});
   @override
   State<_AdCarousel> createState() => _AdCarouselState();
 }
 
 class _AdCarouselState extends State<_AdCarousel> {
-  static const _images = [
-    'assets/images/ad_1.jpg',
-    'assets/images/ad_2.jpg',
-    'assets/images/ad_3.jpg',
-    'assets/images/ad_4.jpg',
-    'assets/images/ad_5.jpg',
-    'assets/images/ad_6.jpg',
-    'assets/images/ad_7.jpg',
-    'assets/images/ad_8.jpg',
+  static const _slides = [
+    _Slide('assets/images/ad_5.jpg', 'cleaning',
+        headline: 'Homes, offices\nand windows', alignment: Alignment(0, -.75)),
+    _Slide('assets/images/ad_3.jpg', 'homecare',
+        headline: 'Personal and\nsenior care', alignment: Alignment(0, -.65)),
+    _Slide('assets/images/ad_2.jpg', 'nonmedical',
+        headline: 'Shopping, errands\nand delivery',
+        alignment: Alignment(0, -.5)),
+    _Slide('assets/images/ad_4.jpg', 'construction',
+        headline: 'Building and\nrenovation', alignment: Alignment(0, -.4)),
+    _Slide('assets/images/ad_1.jpg', 'construction',
+        headline: 'Repairs around\nthe home', alignment: Alignment(0, -.65)),
+    _Slide('assets/images/ad_6.jpg', 'medical'),
+    _Slide('assets/images/ad_7.jpg', 'nonmedical'),
+    _Slide('assets/images/ad_8.jpg', 'construction'),
   ];
 
-  late final PageController _pageCtrl;
+  final _pageCtrl = PageController();
   Timer? _timer;
   int _current = 0;
 
   @override
-  void initState() {
-    super.initState();
-    _pageCtrl = PageController();
-    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (!mounted) return;
-      final next = (_current + 1) % _images.length;
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _timer?.cancel();
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !_pageCtrl.hasClients) return;
       _pageCtrl.animateToPage(
-        next,
+        (_current + 1) % _slides.length,
         duration: const Duration(milliseconds: 500),
         curve: Curves.easeInOut,
       );
@@ -1278,71 +1398,112 @@ class _AdCarouselState extends State<_AdCarousel> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      child: Column(children: [
-        // ── Slide area ──
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: SizedBox(
-            height: 190,
-            child: PageView.builder(
-              controller: _pageCtrl,
-              itemCount: _images.length,
-              onPageChanged: (i) => setState(() => _current = i),
-              itemBuilder: (_, i) => Image.asset(
-                _images[i],
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+        child: Column(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: SizedBox(
+              height: MediaQuery.textScalerOf(context)
+                  .scale(170)
+                  .clamp(170, 250)
+                  .toDouble(),
+              child: PageView.builder(
+                controller: _pageCtrl,
+                itemCount: _slides.length,
+                onPageChanged: (i) => setState(() => _current = i),
+                itemBuilder: (_, i) => _slide(_slides[i]),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < _slides.length; i++)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: _current == i ? AppTheme.blue : AppTheme.border,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+            ],
+          ),
+        ]),
+      );
+
+  Widget _slide(_Slide s) => Semantics(
+        button: true,
+        label: s.headline == null ? _divisionCategory(s.division) : null,
+        child: GestureDetector(
+          onTap: () => widget.onOpen(s.division),
+          child: Stack(fit: StackFit.expand, children: [
+            Image.asset(s.image,
                 fit: BoxFit.cover,
-                width: double.infinity,
-                errorBuilder: (_, __, ___) => Container(
-                  color: AppTheme.navyDark,
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.image_outlined,
-                            color: Colors.white24, size: 40),
-                        const SizedBox(height: 8),
-                        Text(
-                          'TEHCS',
-                          style: GoogleFonts.poppins(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: AppTheme.gold,
-                              letterSpacing: 2),
-                        ),
-                      ],
-                    ),
+                alignment: s.alignment,
+                excludeFromSemantics: true),
+            if (s.headline != null) ...[
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xE6101D3F), Color(0x99101D3F), Color(0x00101D3F)],
+                    stops: [0, .5, .85],
                   ),
                 ),
               ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        // ── Dot indicator ──
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(
-            _images.length,
-            (i) => AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              width: _current == i ? 20 : 7,
-              height: 7,
-              decoration: BoxDecoration(
-                color: _current == i
-                    ? AppTheme.gold
-                    : Colors.grey.withOpacity(.35),
-                borderRadius: BorderRadius.circular(4),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                                color: AppTheme.gold,
+                                borderRadius: BorderRadius.circular(20)),
+                            child: Text(_divisionCategory(s.division),
+                                style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.navyDark)),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(s.headline!,
+                              style: GoogleFonts.poppins(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                  height: 1.25)),
+                          const SizedBox(height: 10),
+                          Row(mainAxisSize: MainAxisSize.min, children: [
+                            Text('Book now',
+                                style: GoogleFonts.inter(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white)),
+                            const SizedBox(width: 6),
+                            const Icon(Icons.arrow_forward_rounded,
+                                size: 18, color: Colors.white),
+                          ]),
+                        ]),
+                  ),
+                ),
               ),
-            ),
-          ),
+            ],
+          ]),
         ),
-      ]),
-    );
-  }
+      );
 }
 
 // ══════════════════════════════════════════
@@ -1430,7 +1591,7 @@ class _PulseCircleBtnState extends State<_PulseCircleBtn>
 }
 
 // ══════════════════════════════════════════
-// HEADER STAT (Services / Upcoming / New messages)
+// STAT (Services / Upcoming / New messages)
 // ══════════════════════════════════════════
 class _HeaderStat extends StatelessWidget {
   final String value, label;
@@ -1444,97 +1605,158 @@ class _HeaderStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Expanded(
-        child: GestureDetector(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
-            decoration: BoxDecoration(
-              color: highlight
-                  ? AppTheme.gold.withValues(alpha: .18)
-                  : Colors.white.withValues(alpha: .08),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                  color: highlight
-                      ? AppTheme.gold.withValues(alpha: .5)
-                      : Colors.white.withValues(alpha: .1)),
+        child: Material(
+          color: highlight ? AppTheme.gold.withValues(alpha: .2) : AppTheme.light,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(value,
+                        style: GoogleFonts.poppins(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.navyDark,
+                            height: 1.1)),
+                    const SizedBox(height: 2),
+                    Text(label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                            fontSize: 12, color: AppTheme.textMid)),
+                  ]),
             ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(value,
-                  style: GoogleFonts.poppins(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                      color: AppTheme.gold,
-                      height: 1.1)),
-              const SizedBox(height: 2),
-              Text(label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                      fontSize: 11.5, color: Colors.white70)),
-            ]),
           ),
         ),
       );
 }
 
 // ══════════════════════════════════════════
-// DIVISION TILE (compact card in the 2-column grid)
+// CATEGORY TILE
 // ══════════════════════════════════════════
-class _DivisionTile extends StatelessWidget {
+class _CategoryTile extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String title, caption;
+  final VoidCallback onTap;
+  const _CategoryTile(
+      {required this.icon,
+      required this.color,
+      required this.title,
+      required this.caption,
+      required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: AppTheme.light,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 8, 12),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Align(
+                    alignment: Alignment.topRight,
+                    child: Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                          color: color, borderRadius: BorderRadius.circular(14)),
+                      child: Icon(icon, color: Colors.white, size: 26),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(title,
+                        maxLines: 1,
+                        style: GoogleFonts.poppins(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.navyDark)),
+                  ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(caption,
+                        maxLines: 1,
+                        style: GoogleFonts.inter(
+                            fontSize: 12.5, color: AppTheme.textMid)),
+                  ),
+                ]),
+          ),
+        ),
+      );
+}
+
+// ══════════════════════════════════════════
+// TOP SERVICE CARD (photo + what's included)
+// ══════════════════════════════════════════
+class _ServicePhotoCard extends StatelessWidget {
   final Map<String, dynamic> division;
   final VoidCallback onTap;
-  const _DivisionTile({required this.division, required this.onTap});
+  const _ServicePhotoCard({required this.division, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final accent = division['accent'] as Color;
-    final subtitle = (division['subtitle'] as String).replaceAll(' · ', ', ');
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 132,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppTheme.white,
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-                color: Colors.black.withValues(alpha: .05),
-                blurRadius: 14,
-                offset: const Offset(0, 5))
-          ],
+    final zoom = (division['zoom'] as double?) ?? 1;
+    return SizedBox(
+      width: 220,
+      child: Material(
+        color: AppTheme.light,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRect(
+                  child: Transform.scale(
+                    scale: zoom,
+                    alignment: Alignment.topLeft,
+                    child: division['photo'] == null
+                        ? const StoreCoverPhoto(width: 220, height: 130)
+                        : Image.asset(division['photo'] as String,
+                        width: 220,
+                        height: 130,
+                        fit: BoxFit.cover,
+                        alignment: division['crop'] as Alignment,
+                        excludeFromSemantics: true),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(division['title'] as String,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.navyDark)),
+                        const SizedBox(height: 2),
+                        Text(
+                            (division['subtitle'] as String)
+                                .replaceAll(' · ', ', '),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                                fontSize: 12.5,
+                                color: AppTheme.textMid,
+                                height: 1.35)),
+                      ]),
+                ),
+              ]),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: .12),
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: Icon(_divisionIcon(division['id'] as String),
-                  color: accent, size: 20),
-            ),
-            const Spacer(),
-            Icon(Icons.arrow_forward_rounded,
-                size: 18, color: AppTheme.textMute),
-          ]),
-          const Spacer(),
-          Text(division['title'] as String,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.navy)),
-          const SizedBox(height: 2),
-          Text(subtitle,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(
-                  fontSize: 11.5, color: AppTheme.textMid, height: 1.25)),
-        ]),
       ),
     );
   }

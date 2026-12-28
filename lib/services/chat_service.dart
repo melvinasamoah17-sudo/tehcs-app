@@ -46,13 +46,16 @@ class ChatService {
   static Future<void> deleteAllForAccount(String uid) async {
     await deleteConversation(uid);
 
-    // Any files left in their thread folder.
-    try {
-      final list =
-          await FirebaseStorage.instance.ref('chat_audio/$uid').listAll();
-      await Future.wait(list.items.map((r) => r.delete().catchError((_) {})));
-    } catch (e) {
-      debugPrint('Voice note cleanup: $e');
+    // Any voice notes left in their thread folder, and quote request photos.
+    for (final folder in ['chat_audio', 'chat_images']) {
+      try {
+        final list =
+            await FirebaseStorage.instance.ref('$folder/$uid').listAll();
+        await Future.wait(
+            list.items.map((r) => r.delete().catchError((_) {})));
+      } catch (e) {
+        debugPrint('$folder cleanup: $e');
+      }
     }
 
     // Call records where they were the caller or the person called.
@@ -68,8 +71,8 @@ class ChatService {
       }
     }
 
-    // Their sign-in history, reviews and game score.
-    for (final col in ['logins', 'reviews']) {
+    // Their sign-in history, reviews, quote requests and game score.
+    for (final col in ['logins', 'reviews', 'quote_requests']) {
       try {
         final snap =
             await _db.collection(col).where('uid', isEqualTo: uid).get();

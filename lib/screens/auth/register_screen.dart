@@ -10,11 +10,13 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:crypto/crypto.dart';
 import '../../theme/app_theme.dart';
+import '../../services/age_check.dart';
 import '../../services/auth_routing.dart';
 import '../../services/phone_auth_helper.dart';
 import '../../services/region_service.dart';
 import 'verify_email_screen.dart';
 import '../../widgets/blur_slideshow.dart';
+import '../../widgets/legal_links.dart';
 import 'login_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -85,7 +87,38 @@ class _RegisterScreenState extends State<RegisterScreen>
     if (picked != null && mounted) setState(() => _photo = File(picked.path));
   }
 
+  /// Checked before anything else, so nothing about a child is ever sent.
+  bool _validateAge() {
+    final dob = parseDob(_dobCtrl.text);
+    if (dob == null) {
+      _setErr('Please choose your date of birth.');
+      return false;
+    }
+    if (!isOldEnough(dob)) {
+      _setErr(kTooYoungMessage);
+      return false;
+    }
+    return true;
+  }
+
+  bool _validateAgreed() {
+    if (_agreed) return true;
+    _setErr('Please agree to the Terms & Privacy Policy.');
+    return false;
+  }
+
+  Future<void> _pickDob() async {
+    final d = await pickDob(context, current: parseDob(_dobCtrl.text));
+    if (d != null && mounted) {
+      setState(() {
+        _dobCtrl.text = formatDob(d);
+        _error = null;
+      });
+    }
+  }
+
   bool _validateBasic() {
+    if (!_validateAge()) return false;
     if (_nameCtrl.text.trim().isEmpty) {
       _setErr('Please enter your full name.');
       return false;
@@ -106,14 +139,22 @@ class _RegisterScreenState extends State<RegisterScreen>
       _setErr('Passwords do not match.');
       return false;
     }
-    if (!_agreed) {
-      _setErr('Please agree to the Terms & Privacy Policy.');
-      return false;
-    }
-    return true;
+    return _validateAgreed();
   }
 
-  void _setErr(String msg) => setState(() => _error = msg);
+  final _errorKey = GlobalKey();
+
+  /// The message sits at the top of the form, so scroll it into view.
+  void _setErr(String msg) {
+    setState(() => _error = msg);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final box = _errorKey.currentContext;
+      if (box != null) {
+        Scrollable.ensureVisible(box,
+            duration: const Duration(milliseconds: 250));
+      }
+    });
+  }
 
   void _next() {
     setState(() => _error = null);
@@ -209,7 +250,7 @@ class _RegisterScreenState extends State<RegisterScreen>
   }
 
   Future<void> _navigateAfterSocial(User user) async {
-    final screen = await resolveHomeScreen(user);
+    final screen = await resolveHomeScreen(user, dob: _dobCtrl.text);
     if (!mounted) return;
     Navigator.of(context)
         .pushReplacement(MaterialPageRoute(builder: (_) => screen));
@@ -217,6 +258,7 @@ class _RegisterScreenState extends State<RegisterScreen>
 
   // ── GOOGLE ──
   Future<void> _signInGoogle() async {
+    if (!_validateAge() || !_validateAgreed()) return;
     setState(() {
       _googleLoading = true;
       _error = null;
@@ -247,6 +289,7 @@ class _RegisterScreenState extends State<RegisterScreen>
 
   // ── APPLE ──
   Future<void> _signInApple() async {
+    if (!_validateAge() || !_validateAgreed()) return;
     setState(() {
       _appleLoading = true;
       _error = null;
@@ -449,7 +492,27 @@ class _RegisterScreenState extends State<RegisterScreen>
                     ),
                     const SizedBox(height: 20),
 
-                    if (_error != null) _ErrorBox(message: _error!),
+                    if (_error != null)
+                      _ErrorBox(key: _errorKey, message: _error!),
+
+                    // ── Date of birth (first: under-18s stop here) ──
+                    _glassLabel('Date of birth'),
+                    const SizedBox(height: 6),
+                    Semantics(
+                      button: true,
+                      label: 'Choose your date of birth',
+                      child: GestureDetector(
+                        onTap: _pickDob,
+                        child: AbsorbPointer(
+                          child: _glassField(
+                            ctrl: _dobCtrl,
+                            hint: 'DD / MM / YYYY',
+                            icon: Icons.cake_outlined,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
 
                     // ── Country (switches the app to Ghana or UK style) ──
                     _glassLabel('Where are you based?'),
@@ -627,13 +690,11 @@ class _RegisterScreenState extends State<RegisterScreen>
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Text(
-                            'I agree to the Terms & Privacy Policy',
+                          child: LegalText(
+                            prefix: 'I agree to the',
+                            linkColor: AppTheme.gold,
                             style: GoogleFonts.nunito(
-                              fontSize: 12,
-                              color: Colors.white60,
-                              fontWeight: FontWeight.w400,
-                            ),
+                                fontSize: 13, color: Colors.white),
                           ),
                         ),
                       ]),
@@ -858,32 +919,6 @@ class _RegisterScreenState extends State<RegisterScreen>
             hint: RegionService.current.addressHint,
             icon: Icons.location_on_outlined),
         const SizedBox(height: 14),
-        _label('Date of Birth'),
-        GestureDetector(
-          onTap: () async {
-            final picked = await showDatePicker(
-              context: context,
-              initialDate: DateTime(1990),
-              firstDate: DateTime(1920),
-              lastDate: DateTime.now().subtract(const Duration(days: 365 * 16)),
-              builder: (ctx, child) => Theme(
-                  data: Theme.of(ctx).copyWith(
-                      colorScheme: ColorScheme.dark(
-                          primary: AppTheme.gold, surface: AppTheme.navy)),
-                  child: child!),
-            );
-            if (picked != null && mounted) {
-              setState(() => _dobCtrl.text =
-                  '${picked.day.toString().padLeft(2, '0')}/${picked.month.toString().padLeft(2, '0')}/${picked.year}');
-            }
-          },
-          child: AbsorbPointer(
-              child: _field(
-                  ctrl: _dobCtrl,
-                  hint: 'DD / MM / YYYY',
-                  icon: Icons.cake_outlined)),
-        ),
-        const SizedBox(height: 14),
         _label('Emergency Contact'),
         _field(
             ctrl: _emergCtrl,
@@ -922,6 +957,12 @@ class _RegisterScreenState extends State<RegisterScreen>
         ),
         const SizedBox(height: 14),
         _label('Medical Notes (optional)'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+              'Only share what our care team needs to know. TEHCS staff can see this.',
+              style: GoogleFonts.nunito(fontSize: 13, color: Colors.white70)),
+        ),
         TextField(
           controller: _medCtrl,
           maxLines: 3,
@@ -949,14 +990,12 @@ class _RegisterScreenState extends State<RegisterScreen>
         const SizedBox(height: 12),
         Padding(
           padding: const EdgeInsets.only(bottom: 16),
-          child: Text(
-              'By creating an account you agree to our Terms of Service and Privacy Policy.',
+          child: LegalText(
+              prefix: 'By creating an account you agree to our',
               textAlign: TextAlign.center,
+              linkColor: AppTheme.gold,
               style: GoogleFonts.nunito(
-                  fontSize: 11,
-                  color: Colors.white30,
-                  fontWeight: FontWeight.w300,
-                  height: 1.6)),
+                  fontSize: 13, color: Colors.white70, height: 1.6)),
         ),
         SizedBox(
           width: double.infinity,
@@ -1037,7 +1076,7 @@ class _RegisterScreenState extends State<RegisterScreen>
 
 class _ErrorBox extends StatelessWidget {
   final String message;
-  const _ErrorBox({required this.message});
+  const _ErrorBox({super.key, required this.message});
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(12),

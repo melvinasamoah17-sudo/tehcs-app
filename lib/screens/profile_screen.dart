@@ -12,6 +12,8 @@ import '../services/chat_service.dart';
 import '../services/auth_routing.dart';
 import '../services/contact_helper.dart';
 import '../services/region_service.dart';
+import '../widgets/legal_links.dart';
+import '../widgets/region_picker.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -125,32 +127,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   /// Switch between Ghana and UK style, saved to the account.
   Future<void> _changeCountry() async {
-    final picked = await showModalBottomSheet<AppRegion>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final r in AppRegion.all)
-            ListTile(
-              leading: Text(r.flag, style: const TextStyle(fontSize: 24)),
-              title: Text(r.name),
-              trailing: r.code == RegionService.current.code
-                  ? const Icon(Icons.check, color: AppTheme.green)
-                  : null,
-              onTap: () => Navigator.pop(ctx, r),
-            ),
-        ]),
-      ),
-    );
-    final uid = _user?.uid;
-    if (picked == null || uid == null) return;
-    await RegionService.set(picked);
-    final col = _role == 'staff' ? 'staff' : 'clients';
-    try {
-      await FirebaseFirestore.instance
-          .collection(col)
-          .doc(uid)
-          .update({'country': picked.code});
-    } catch (_) {}
+    await showRegionPicker(context,
+        collection: _role == 'staff' ? 'staff' : 'clients');
     if (mounted) setState(() {});
   }
 
@@ -264,8 +242,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(
               'This permanently deletes your TEHCS account, your profile, your '
-              'support chat (messages, photos and voice notes) and your call '
-              'history. This cannot be undone.\n\n'
+              'support chat (messages, photos and voice notes), your quote '
+              'requests, reviews and your call history. This cannot be undone.\n\n'
               'Past booking records are kept for our business records.',
               style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textMid)),
           if (usesPassword) ...[
@@ -738,19 +716,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _ActionRow(
             icon: Icons.privacy_tip_outlined,
             label: 'Privacy Policy',
-            onTap: () async {
-              final uri = Uri.parse('https://tehcs.com/privacy');
-              if (await canLaunchUrl(uri))
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-            }),
+            onTap: () => openLegalPage(context, kPrivacyUrl)),
         _ActionRow(
             icon: Icons.description_outlined,
             label: 'Terms of Service',
-            onTap: () async {
-              final uri = Uri.parse('https://tehcs.com/terms');
-              if (await canLaunchUrl(uri))
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-            }),
+            onTap: () => openLegalPage(context, kTermsUrl)),
       ]),
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
 import 'booking_screen.dart';
+import 'store/store_screen.dart';
 import '../widgets/animations.dart';
 
 class ServicesScreen extends StatefulWidget {
@@ -12,6 +13,13 @@ class ServicesScreen extends StatefulWidget {
   final bool showBack;
   const ServicesScreen(
       {super.key, this.initialCategory, this.showBack = false});
+
+  /// How many services are listed under [category].
+  static int countFor(String category) => category == 'Non-Medical'
+      ? _ServicesScreenState._nonMedicalCategories
+          .fold(0, (n, c) => n + c.subs.length)
+      : _ServicesScreenState._services.where((s) => s.cat == category).length;
+
   @override
   State<ServicesScreen> createState() => _ServicesScreenState();
 }
@@ -28,7 +36,8 @@ class _ServicesScreenState extends State<ServicesScreen>
     'Home Care',
     'Medical',
     'Non-Medical',
-    'Construction'
+    'Construction',
+    'Store'
   ];
 
   static const _services = [
@@ -774,6 +783,13 @@ class _ServicesScreenState extends State<ServicesScreen>
 
   @override
   Widget build(BuildContext context) {
+    // The header grows with the phone's text size so the search box never sits
+    // on top of the category names below it.
+    final textScale =
+        MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0).toDouble();
+    final searchHeight = 42 * textScale;
+    final headerHeight = 12 + 40 * textScale + 10 + searchHeight + 10;
+
     return Scaffold(
       backgroundColor: AppTheme.offWhite,
       body: NestedScrollView(
@@ -783,8 +799,11 @@ class _ServicesScreenState extends State<ServicesScreen>
             floating: true,
             backgroundColor: AppTheme.navyDark,
             automaticallyImplyLeading: false,
-            expandedHeight: 130,
+            toolbarHeight: 0,
+            expandedHeight: headerHeight + kTextTabBarHeight,
             flexibleSpace: FlexibleSpaceBar(
+              // Slides up with the page instead of passing behind the names.
+              collapseMode: CollapseMode.pin,
               background: SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
@@ -813,7 +832,7 @@ class _ServicesScreenState extends State<ServicesScreen>
                         const SizedBox(height: 10),
                         // Search
                         Container(
-                          height: 42,
+                          height: searchHeight,
                           decoration: BoxDecoration(
                             color: Colors.white.withOpacity(.1),
                             borderRadius: BorderRadius.circular(11),
@@ -874,6 +893,7 @@ class _ServicesScreenState extends State<ServicesScreen>
         body: TabBarView(
           controller: _tabs,
           children: _categories.map((cat) {
+            if (cat == 'Store') return StoreScreen(tabSearch: _query);
             // Animated card slider for each service category.
             // While searching, fall back to the flat results list.
             if (cat == 'Non-Medical') {

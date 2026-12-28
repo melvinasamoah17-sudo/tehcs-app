@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../screens/auth/age_check_screen.dart';
 import '../screens/auth/verify_email_screen.dart';
 import '../screens/main_screen.dart';
 import '../screens/admin_panel.dart';
@@ -25,28 +26,42 @@ Future<UserRole> resolveUserRole(User user) async {
   return UserRole.client;
 }
 
-Future<Widget> resolveHomeScreen(User user) async {
+/// Picks the first page after signing in. New customers need a [dob] before
+/// anything is saved about them; without one they are asked for it first.
+Future<Widget> resolveHomeScreen(User user, {String? dob}) async {
   await user.reload();
   final refreshed = FirebaseAuth.instance.currentUser ?? user;
   final role = await resolveUserRole(refreshed);
 
-  LoginTracker.record(refreshed, switch (role) {
+  void recordLogin() => LoginTracker.record(refreshed, switch (role) {
     UserRole.admin => 'admin',
     UserRole.staff => 'staff',
     UserRole.client => 'customer',
   });
 
-  if (role == UserRole.admin) return const AdminPanel(mode: 'admin');
+  if (role == UserRole.admin) {
+    recordLogin();
+    return const AdminPanel(mode: 'admin');
+  }
+  final trusted = refreshed.emailVerified || _isSocialProvider(refreshed);
   final db = FirebaseFirestore.instance;
   if (role == UserRole.staff) {
+    // Anyone could sign up with a staff member's address, so it must be proven
+    // first. The database rules check the same thing.
+    if (!trusted) return const VerifyEmailScreen(role: 'staff');
+    recordLogin();
     await RegionService.syncFromProfile(db.collection('staff').doc(refreshed.uid));
     return const AdminPanel(mode: 'staff');
   }
 
   // For Google/Apple sign-in users — email is auto-verified by provider
   // Auto-create client profile in Firestore if first time
-  if (refreshed.emailVerified || _isSocialProvider(refreshed)) {
-    await _ensureClientProfile(refreshed);
+  if (trusted) {
+    if (await _isNewClient(refreshed)) {
+      if (dob == null) return const AgeCheckScreen();
+      await _createClientProfile(refreshed, dob);
+    }
+    recordLogin();
     final ref = db.collection('clients').doc(refreshed.uid);
     await RegionService.syncFromProfile(ref);
     return const MainScreen(role: 'customer');
@@ -63,21 +78,27 @@ bool _isSocialProvider(User user) {
       p.providerId == 'phone');
 }
 
-Future<void> _ensureClientProfile(User user) async {
+Future<bool> _isNewClient(User user) async {
   try {
-    final ref = FirebaseFirestore.instance.collection('clients').doc(user.uid);
-    final snap = await ref.get();
-    if (!snap.exists) {
-      await ref.set({
-        'uid': user.uid,
-        'name': user.displayName ?? '',
-        'email': user.email ?? '',
-        'phone': user.phoneNumber ?? '',
-        'role': 'customer',
-        'country': RegionService.current.code,
-        'provider': user.providerData.firstOrNull?.providerId ?? 'email',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    }
-  } catch (_) {}
+    final snap = await FirebaseFirestore.instance
+        .collection('clients')
+        .doc(user.uid)
+        .get();
+    return !snap.exists && !snap.metadata.isFromCache;
+  } catch (_) {
+    return false; // Can't tell (offline): don't hold up an existing customer.
+  }
 }
+
+Future<void> _createClientProfile(User user, String dob) =>
+    FirebaseFirestore.instance.collection('clients').doc(user.uid).set({
+      'uid': user.uid,
+      'name': user.displayName ?? '',
+      'email': user.email ?? '',
+      'phone': user.phoneNumber ?? '',
+      'dob': dob,
+      'role': 'customer',
+      'country': RegionService.current.code,
+      'provider': user.providerData.firstOrNull?.providerId ?? 'email',
+      'createdAt': FieldValue.serverTimestamp(),
+    }).timeout(const Duration(seconds: 15));

@@ -32,6 +32,21 @@ class MainScreen extends StatefulWidget {
   /// 2 Bookings, 3 Chat, 4 Profile).
   static final tab = ValueNotifier<int>(0);
 
+  static bool get _chatReady =>
+      FirebaseAuth.instance.currentUser?.emailVerified ?? false;
+
+  /// Opens the Chat tab, which only exists once the email is verified.
+  static void openChat(BuildContext context) {
+    if (_chatReady) {
+      tab.value = 3;
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Verify your email address to use chat.')));
+    }
+  }
+
+  static void openAccount() => tab.value = _chatReady ? 4 : 3;
+
   /// When the customer last opened Chat (for the "new messages" count).
   static final chatSeenAt = ValueNotifier<DateTime?>(null);
 

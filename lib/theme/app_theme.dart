@@ -5,6 +5,7 @@ class AppTheme {
   // ── Brand colours ──
   static const Color navy     = Color(0xFF1B2B5E);
   static const Color navyDark = Color(0xFF101D3F);
+  static const Color blue     = Color(0xFF1874B8); // logo blue, customer app accent
   static const Color goldDark = Color(0xFFB07D1A);
   static const Color gold     = Color(0xFFF5A623);
   static const Color red      = Color(0xFFE63329);

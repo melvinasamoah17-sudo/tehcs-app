@@ -9,11 +9,13 @@ import '../widgets/dashboard_widgets.dart';
 import '../models/booking.dart';
 import '../services/session_control.dart';
 import 'admin_messages_screen.dart';
+import 'announcements_admin.dart';
 import 'auth/login_screen.dart';
 import '../widgets/animations.dart';
 import '../widgets/admin_notification_bell.dart';
 import '../widgets/admin_insights.dart';
 import 'staff/staff_attendance.dart';
+import 'store/store_admin.dart';
 import '../services/push_service.dart';
 import '../services/booking_export.dart';
 
@@ -40,7 +42,8 @@ class _AdminPanelState extends State<AdminPanel> {
 
   // Page indexes
   static const _home = 0, _bookings = 1, _support = 2, _users = 3;
-  static const _finance = 4, _staff = 5, _categories = 6;
+  static const _finance = 4, _staff = 5, _categories = 6, _store = 7;
+  static const _announcements = 8;
 
   static const _pageTitles = {
     _bookings: ('MANAGE', 'Bookings'),
@@ -49,6 +52,8 @@ class _AdminPanelState extends State<AdminPanel> {
     _finance: ('MONEY', 'Finance'),
     _staff: ('TEAM', 'Staff'),
     _categories: ('SERVICES', 'Categories'),
+    _store: ('PRODUCTS', 'Store'),
+    _announcements: ('CUSTOMERS', 'Announcements'),
   };
 
   List<DashNavItem> get _navItems => [
@@ -64,7 +69,7 @@ class _AdminPanelState extends State<AdminPanel> {
               Icons.grid_view_outlined, Icons.grid_view_rounded, 'More'),
       ];
 
-  /// Bottom-bar slot for the current page (Finance/Staff/Categories → More).
+  /// Bottom-bar slot for the current page (Finance/Staff/Categories/Store/Announcements → More).
   int get _navIndex => _page >= _finance ? 4 : _page;
 
   @override
@@ -137,7 +142,7 @@ class _AdminPanelState extends State<AdminPanel> {
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Container(
@@ -148,6 +153,12 @@ class _AdminPanelState extends State<AdminPanel> {
                     borderRadius: BorderRadius.circular(2))),
             const SizedBox(height: 16),
             for (final (page, icon, label, color) in [
+              (
+                _announcements,
+                Icons.campaign_rounded,
+                'Announcements',
+                AppTheme.red
+              ),
               (
                 _finance,
                 Icons.payments_rounded,
@@ -160,6 +171,12 @@ class _AdminPanelState extends State<AdminPanel> {
                 Icons.category_rounded,
                 'Categories',
                 const Color(0xFF8B5CF6)
+              ),
+              (
+                _store,
+                Icons.storefront_rounded,
+                'Store',
+                AppTheme.gold
               ),
             ])
               ListTile(
@@ -202,6 +219,9 @@ class _AdminPanelState extends State<AdminPanel> {
         _finance => _FinanceTab(),
         _staff => _StaffTab(),
         _categories => _CategoriesTab(),
+        _store => StoreAdmin(
+            email: FirebaseAuth.instance.currentUser?.email ?? ''),
+        _announcements => const AnnouncementsAdmin(),
         _ => const SizedBox.shrink(),
       };
 
@@ -230,7 +250,7 @@ class _AdminPanelState extends State<AdminPanel> {
                 child: IndexedStack(
                   index: _page,
                   children: [
-                    for (var i = 0; i <= _categories; i++)
+                    for (var i = 0; i <= _announcements; i++)
                       _visited.contains(i) && (_isAdmin || i < _finance)
                           ? _pageFor(i)
                           : const SizedBox.shrink(),
@@ -2336,8 +2356,44 @@ class _QuoteRow extends StatelessWidget {
                   color: Dash.textMid,
                   fontWeight: FontWeight.w300,
                   height: 1.5),
-              maxLines: 2,
+              maxLines: 6,
               overflow: TextOverflow.ellipsis),
+          for (final (label, value) in [
+            ('Phone', data['clientPhone']),
+            ('Address', data['address']),
+            ('Budget', data['budget']),
+          ])
+            if ((value ?? '').toString().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('$label: $value',
+                    style: GoogleFonts.inter(
+                        fontSize: 12, color: Dash.textMid, height: 1.4)),
+              ),
+          if ((data['photoUrls'] as List?)?.isNotEmpty ?? false) ...[
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final url in (data['photoUrls'] as List).cast<String>())
+                GestureDetector(
+                  onTap: () => showDialog(
+                      context: context,
+                      builder: (_) => Dialog(
+                          clipBehavior: Clip.antiAlias,
+                          child: InteractiveViewer(child: Image.network(url)))),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(url,
+                        width: 60,
+                        height: 60,
+                        cacheWidth: 180,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Icon(
+                            Icons.broken_image_outlined,
+                            color: Dash.textMute)),
+                  ),
+                ),
+            ]),
+          ],
         ]),
       );
 }
