@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../models/booking.dart';
 import 'booking_screen.dart';
 import '../widgets/animations.dart';
+import '../services/added_services.dart';
 import '../services/contact_helper.dart';
 import '../widgets/review_sheet.dart';
 
@@ -186,6 +187,15 @@ class _BookingsScreenState extends State<BookingsScreen>
       {'name': 'Painting', 'icon': '🖌️', 'cat': 'Construction'},
       {'name': 'Handyman Services', 'icon': '🔨', 'cat': 'Construction'},
     ];
+    // Then the ones the admin added, at the end of their category.
+    for (final cat in AddedServices.categories) {
+      final names = services.map((s) => s['name']!).toList();
+      final last = services.lastIndexWhere((s) => s['cat'] == cat);
+      services.insertAll(last < 0 ? services.length : last + 1, [
+        for (final s in AddedServices.of(cat, builtIn: names))
+          {'name': s.name, 'icon': s.icon, 'cat': cat},
+      ]);
+    }
 
     showModalBottomSheet(
       context: context,

@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../theme/dash_theme.dart';
 import '../widgets/dashboard_widgets.dart';
 import '../models/booking.dart';
+import '../services/added_services.dart';
 import '../services/session_control.dart';
 import 'admin_messages_screen.dart';
 import 'announcements_admin.dart';
@@ -1760,7 +1761,7 @@ class _CategoriesTab extends StatelessWidget {
           child: ElevatedButton.icon(
             onPressed: () => _showAddCategory(context),
             icon: const Icon(Icons.add, size: 18),
-            label: Text('Add Category / Service',
+            label: Text('Add Service',
                 style: GoogleFonts.poppins(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
@@ -1787,10 +1788,13 @@ class _CategoriesTab extends StatelessWidget {
                 child: CircularProgressIndicator(
                     color: Dash.accent, strokeWidth: 2));
           }
+          if (snap.hasError) {
+            return _emptyState('The added services could not be loaded.');
+          }
           final docs = snap.data?.docs ?? [];
           if (docs.isEmpty) {
             return _emptyState(
-                'No custom categories yet.\nDefault services are built into the app.');
+                'No added services yet.\nThe ones you add here show in the customer app.');
           }
           return ListView.builder(
             padding: const EdgeInsets.all(14),
@@ -1832,10 +1836,7 @@ class _CategoriesTab extends StatelessWidget {
                               overflow: TextOverflow.ellipsis),
                       ])),
                   GestureDetector(
-                    onTap: () async => await FirebaseFirestore.instance
-                        .collection('categories')
-                        .doc(docs[i].id)
-                        .delete(),
+                    onTap: () => _delete(context, docs[i].id, '${d['name']}'),
                     child: Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
@@ -1853,7 +1854,40 @@ class _CategoriesTab extends StatelessWidget {
     ]);
   }
 
+  Future<void> _delete(BuildContext context, String id, String name) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove this service?'),
+        content: Text('Customers will no longer see "$name" in the app. '
+            'Bookings already made are kept.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child:
+                  const Text('Remove', style: TextStyle(color: AppTheme.red))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('categories')
+          .doc(id)
+          .delete();
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not remove the service. Please try again.')));
+    }
+  }
+
   void _showAddCategory(BuildContext context) {
+    final durationCtrl = TextEditingController();
+    String? error;
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     final iconCtrl = TextEditingController(text: '📋');
@@ -1885,7 +1919,7 @@ class _CategoriesTab extends StatelessWidget {
                                 color: Dash.border,
                                 borderRadius: BorderRadius.circular(2)))),
                     const SizedBox(height: 18),
-                    Text('ADD CATEGORY',
+                    Text('ADD SERVICE',
                         style: GoogleFonts.poppins(
                             fontSize: 18,
                             fontWeight: FontWeight.w900,
@@ -1906,7 +1940,10 @@ class _CategoriesTab extends StatelessWidget {
                     _inputField(
                         'Description', descCtrl, Icons.description_outlined),
                     const SizedBox(height: 12),
-                    Text('DIVISION',
+                    _inputField('How long it takes (e.g. 2–4 hrs)',
+                        durationCtrl, Icons.schedule_outlined),
+                    const SizedBox(height: 12),
+                    Text('CATEGORY',
                         style: GoogleFonts.poppins(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
@@ -1927,7 +1964,7 @@ class _CategoriesTab extends StatelessWidget {
                           dropdownColor: Dash.card,
                           style:
                               GoogleFonts.inter(fontSize: 14, color: Dash.text),
-                          items: ['Cleaning', 'Home Care', 'Construction']
+                          items: AddedServices.categories
                               .map((d) =>
                                   DropdownMenuItem(value: d, child: Text(d)))
                               .toList(),
@@ -1935,21 +1972,39 @@ class _CategoriesTab extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (error != null) ...[
+                      const SizedBox(height: 12),
+                      Text(error!,
+                          style: GoogleFonts.inter(
+                              fontSize: 13, color: AppTheme.red)),
+                    ],
                     const SizedBox(height: 18),
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
                         onPressed: () async {
-                          if (nameCtrl.text.isEmpty) return;
-                          await FirebaseFirestore.instance
+                          if (nameCtrl.text.trim().isEmpty) {
+                            setS(() => error = 'Please enter a service name.');
+                            return;
+                          }
+                          try {
+                            await FirebaseFirestore.instance
                               .collection('categories')
                               .add({
                             'name': nameCtrl.text.trim(),
                             'desc': descCtrl.text.trim(),
                             'icon': iconCtrl.text.trim(),
                             'division': division,
+                            'duration': durationCtrl.text.trim(),
                             'createdAt': FieldValue.serverTimestamp(),
                           });
+                          } catch (_) {
+                            if (ctx.mounted) {
+                              setS(() => error =
+                                  'Could not add the service. Please try again.');
+                            }
+                            return;
+                          }
                           if (!ctx.mounted) return;
                           Navigator.pop(ctx);
                         },
@@ -1959,7 +2014,7 @@ class _CategoriesTab extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             shape: const StadiumBorder(),
                             elevation: 0),
-                        child: Text('Add Category',
+                        child: Text('Add Service',
                             style: GoogleFonts.poppins(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w800,

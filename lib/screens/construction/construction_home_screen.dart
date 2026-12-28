@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../services/added_services.dart';
 import '../../theme/app_theme.dart';
 import '../booking_screen.dart';
 import 'quote_sheet.dart';
@@ -54,12 +55,18 @@ class _ConstructionHomeScreenState extends State<ConstructionHomeScreen> {
           SliverToBoxAdapter(child: _buildQuoteCard(context)),
           SliverToBoxAdapter(child: _buildFeatures()),
           SliverToBoxAdapter(child: _sectionLabel('OUR SERVICES')),
-          SliverList(delegate: SliverChildBuilderDelegate(
-            (_, i) => _ServiceCard(s: _services[i], color: const Color(0xFF27AE60),
-              onBook: () => Navigator.push(context, MaterialPageRoute(
-                builder: (_) => BookingScreen(service: _services[i]['name'] as String, icon: _services[i]['icon'] as String, category: 'Construction')))),
-            childCount: _services.length,
-          )),
+          ValueListenableBuilder(
+            valueListenable: AddedServices.list,
+            builder: (context, _, __) {
+              final services = AddedServices.cards('Construction', _services);
+              return SliverList(delegate: SliverChildBuilderDelegate(
+                (_, i) => _ServiceCard(s: services[i], color: const Color(0xFF27AE60),
+                  onBook: () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => BookingScreen(service: services[i]['name'] as String, icon: services[i]['icon'] as String, category: 'Construction')))),
+                childCount: services.length,
+              ));
+            },
+          ),
           const SliverToBoxAdapter(child: SizedBox(height: 32)),
         ],
       ),
@@ -200,7 +207,9 @@ class _ServiceCard extends StatelessWidget {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Container(width: 48, height: 48,
               decoration: BoxDecoration(color: color.withOpacity(.08), borderRadius: BorderRadius.circular(12)),
-              child: Center(child: Icon(_constructionServiceIcon(s['name'] as String), size: 24, color: color))),
+              child: Center(child: s['added'] == true
+                ? Text(s['icon'] as String, style: const TextStyle(fontSize: 24))
+                : Icon(_constructionServiceIcon(s['name'] as String), size: 24, color: color))),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(s['name'] as String, style: GoogleFonts.poppins(

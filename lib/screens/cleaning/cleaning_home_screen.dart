@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../services/added_services.dart';
 import '../../theme/app_theme.dart';
 import '../booking_screen.dart';
 
@@ -48,11 +49,17 @@ class CleaningHomeScreen extends StatelessWidget {
 
           // ── SERVICES ──
           SliverToBoxAdapter(child: _sectionLabel('OUR CLEANING SERVICES')),
-          SliverList(delegate: SliverChildBuilderDelegate(
-            (_, i) => _ServiceCard(s: _services[i], color: const Color(0xFF2980B9),
-              onBook: () => _book(context, _services[i])),
-            childCount: _services.length,
-          )),
+          ValueListenableBuilder(
+            valueListenable: AddedServices.list,
+            builder: (context, _, __) {
+              final services = AddedServices.cards('Cleaning', _services);
+              return SliverList(delegate: SliverChildBuilderDelegate(
+                (_, i) => _ServiceCard(s: services[i], color: const Color(0xFF2980B9),
+                  onBook: () => _book(context, services[i])),
+                childCount: services.length,
+              ));
+            },
+          ),
 
           // ── HOW IT WORKS ──
           SliverToBoxAdapter(child: _buildHowItWorks()),
@@ -186,7 +193,9 @@ class _ServiceCard extends StatelessWidget {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Container(width: 48, height: 48,
               decoration: BoxDecoration(color: color.withOpacity(.08), borderRadius: BorderRadius.circular(12)),
-              child: Center(child: Icon(_cleaningServiceIcon(s['name'] as String), size: 24, color: color))),
+              child: Center(child: s['added'] == true
+                ? Text(s['icon'] as String, style: const TextStyle(fontSize: 24))
+                : Icon(_cleaningServiceIcon(s['name'] as String), size: 24, color: color))),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(s['name'] as String, style: GoogleFonts.poppins(

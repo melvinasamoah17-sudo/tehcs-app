@@ -18,6 +18,7 @@ import 'package:intl/intl.dart';
 import 'main_screen.dart';
 import 'game/game_common.dart';
 import 'game/games_hub_screen.dart';
+import '../services/added_services.dart';
 import '../services/contact_helper.dart';
 import '../services/customer_notices.dart';
 import '../services/region_service.dart';
@@ -183,10 +184,12 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    AddedServices.list.addListener(_refresh);
 
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     final uid = user.uid;
+    AddedServices.start();
     _notices = CustomerNotices.forUser(user, _firstName)..start();
     final db = FirebaseFirestore.instance;
     _statChats = db.collection('chats').where('uid', isEqualTo: uid).snapshots();
@@ -196,9 +199,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    AddedServices.list.removeListener(_refresh);
     _searchCtrl.dispose();
     _notices?.dispose();
     super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
   }
 
   void _openDivision(Map<String, dynamic> div) {
@@ -904,13 +912,21 @@ class _HomeScreenState extends State<HomeScreen> {
   // ─────────────────────────────────────────
   Widget _buildSearchResults() {
     final allServices = _divisions
-        .expand((d) => (d['services'] as List<String>).map((s) => {
-              'name': s,
-              'division': d['id'],
-              'emoji': d['emoji'],
-              'icon': _divisionIcon(d['id'] as String),
-              'color': d['accent']
-            }))
+        .expand((d) {
+          final names = d['services'] as List<String>;
+          final added = AddedServices.of(_divisionCategory(d['id'] as String),
+              builtIn: names);
+          return [
+            for (final n in names) (n, d['emoji']),
+            for (final s in added) (s.name, s.icon),
+          ].map((s) => {
+                'name': s.$1,
+                'division': d['id'],
+                'emoji': s.$2,
+                'icon': _divisionIcon(d['id'] as String),
+                'color': d['accent']
+              });
+        })
         .where((s) =>
             (s['name'] as String).toLowerCase().contains(_query.toLowerCase()))
         .toList();

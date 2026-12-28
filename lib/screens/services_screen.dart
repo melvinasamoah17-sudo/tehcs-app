@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../services/added_services.dart';
 import '../theme/app_theme.dart';
 import 'booking_screen.dart';
 import 'store/store_screen.dart';
@@ -15,10 +16,20 @@ class ServicesScreen extends StatefulWidget {
       {super.key, this.initialCategory, this.showBack = false});
 
   /// How many services are listed under [category].
-  static int countFor(String category) => category == 'Non-Medical'
-      ? _ServicesScreenState._nonMedicalCategories
-          .fold(0, (n, c) => n + c.subs.length)
-      : _ServicesScreenState._services.where((s) => s.cat == category).length;
+  static int countFor(String category) {
+    final names = _builtIn(category);
+    return names.length + AddedServices.of(category, builtIn: names).length;
+  }
+
+  static List<String> _builtIn(String category) => category == 'Non-Medical'
+      ? [
+          for (final c in _ServicesScreenState._nonMedicalCategories)
+            for (final s in c.subs) s.name
+        ]
+      : [
+          for (final s in _ServicesScreenState._services)
+            if (s.cat == category) s.name
+        ];
 
   @override
   State<ServicesScreen> createState() => _ServicesScreenState();
@@ -565,10 +576,16 @@ class _ServicesScreenState extends State<ServicesScreen>
         vsync: this,
         initialIndex: start < 0 ? 0 : start);
     _tabs.addListener(() => setState(() {}));
+    AddedServices.list.addListener(_refresh);
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    AddedServices.list.removeListener(_refresh);
     _tabs.dispose();
     _searchCtrl.dispose();
     super.dispose();
@@ -692,6 +709,26 @@ class _ServicesScreenState extends State<ServicesScreen>
   };
 
   List<_NMCategory> _groupsFor(String cat) {
+    final added = AddedServices.of(cat, builtIn: ServicesScreen._builtIn(cat));
+    return [
+      ...(cat == 'Non-Medical' ? _nonMedicalCategories : _builtInGroups(cat)),
+      if (added.isNotEmpty)
+        _NMCategory(
+          // A card with one service opens booking, so it carries that name.
+          name: added.length == 1 ? added.first.name : 'More $cat Services',
+          emoji: added.first.icon,
+          color: _catColor(cat),
+          description: added.length == 1
+              ? added.first.desc
+              : added.map((s) => s.name).join(', '),
+          subs: [
+            for (final s in added) _NMSub(s.name, s.icon, s.desc, s.duration)
+          ],
+        ),
+    ];
+  }
+
+  List<_NMCategory> _builtInGroups(String cat) {
     final byName = {for (final s in _services) s.name: s};
     return (_groupSpecs[cat] ?? const []).map((g) {
       final subs = (g[4] as String)
@@ -711,7 +748,20 @@ class _ServicesScreenState extends State<ServicesScreen>
   }
 
   List<_Service> _filtered(String cat) {
-    return _services.where((s) {
+    final all = [
+      ..._services,
+      for (final c in AddedServices.categories)
+        for (final s
+            in AddedServices.of(c, builtIn: ServicesScreen._builtIn(c)))
+          _Service(
+              name: s.name,
+              icon: s.icon,
+              cat: s.category,
+              desc: s.desc,
+              duration: s.duration,
+              added: true),
+    ];
+    return all.where((s) {
       final matchCat = cat == 'All' || s.cat == cat;
       final matchQuery =
           _query.isEmpty || s.name.toLowerCase().contains(_query.toLowerCase());
@@ -900,7 +950,7 @@ class _ServicesScreenState extends State<ServicesScreen>
               return _NonMedicalView(
                 title: 'Non-Medical Services',
                 bookingCategory: 'Non-Medical',
-                categories: _nonMedicalCategories,
+                categories: _groupsFor(cat),
               );
             }
             if (_query.isEmpty &&
@@ -1013,6 +1063,8 @@ class _NonMedicalViewState extends State<_NonMedicalView> {
   Widget build(BuildContext context) {
     final cats = widget.categories;
     final count = cats.length;
+    // The admin may have just removed the last card.
+    if (_topIndex >= count) _topIndex = 0;
 
     return Column(children: [
       // Header
@@ -1171,22 +1223,37 @@ class _NonMedicalViewState extends State<_NonMedicalView> {
                               color: Colors.white70)),
                     ),
                     const SizedBox(height: 20),
-                    Text(cat.emoji, style: const TextStyle(fontSize: 52)),
-                    const SizedBox(height: 16),
-                    Text(cat.name,
-                        style: GoogleFonts.poppins(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                            height: 1.15)),
+                    // Scrolls when large phone text makes it taller than the card.
+                    Expanded(
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(cat.emoji, style: const TextStyle(fontSize: 52)),
+                            const SizedBox(height: 16),
+                            Text(cat.name,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.poppins(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white,
+                                    height: 1.15)),
+                            const SizedBox(height: 10),
+                            Text(cat.description,
+                                maxLines: 4,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    color: Colors.white70,
+                                    fontWeight: FontWeight.w300,
+                                    height: 1.6)),
+                          ],
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 10),
-                    Text(cat.description,
-                        style: GoogleFonts.inter(
-                            fontSize: 13,
-                            color: Colors.white70,
-                            fontWeight: FontWeight.w300,
-                            height: 1.6)),
-                    const Spacer(),
                     Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -1472,12 +1539,14 @@ class _Service {
   final String cat;
   final String desc;
   final String duration;
+  final bool added;
   const _Service(
       {required this.name,
       required this.icon,
       required this.cat,
       required this.desc,
-      required this.duration});
+      required this.duration,
+      this.added = false});
 }
 
 class _NMCategory {
@@ -1555,7 +1624,11 @@ class _ServiceCard extends StatelessWidget {
                 decoration: BoxDecoration(
                     color: catColor.withOpacity(.08),
                     borderRadius: BorderRadius.circular(12)),
-                child: Center(child: Icon(icon, size: 26, color: catColor)),
+                child: Center(
+                    child: service.added
+                        ? Text(service.icon,
+                            style: const TextStyle(fontSize: 26))
+                        : Icon(icon, size: 26, color: catColor)),
               ),
               const SizedBox(width: 12),
               Expanded(

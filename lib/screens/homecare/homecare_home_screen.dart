@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../services/added_services.dart';
 import '../../theme/app_theme.dart';
 import '../booking_screen.dart';
 import '../../services/region_service.dart';
@@ -60,12 +61,18 @@ class _HomecareHomeScreenState extends State<HomecareHomeScreen> {
           SliverToBoxAdapter(child: _buildSOS()),
           SliverToBoxAdapter(child: _buildCareFeatures()),
           SliverToBoxAdapter(child: _sectionLabel('HOME CARE SERVICES')),
-          SliverList(delegate: SliverChildBuilderDelegate(
-            (_, i) => _ServiceCard(s: _services[i], color: AppTheme.red,
-              onBook: () => Navigator.push(context, MaterialPageRoute(
-                builder: (_) => BookingScreen(service: _services[i]['name'] as String, icon: _services[i]['icon'] as String, category: 'Home Care')))),
-            childCount: _services.length,
-          )),
+          ValueListenableBuilder(
+            valueListenable: AddedServices.list,
+            builder: (context, _, __) {
+              final services = AddedServices.cards('Home Care', _services);
+              return SliverList(delegate: SliverChildBuilderDelegate(
+                (_, i) => _ServiceCard(s: services[i], color: AppTheme.red,
+                  onBook: () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => BookingScreen(service: services[i]['name'] as String, icon: services[i]['icon'] as String, category: 'Home Care')))),
+                childCount: services.length,
+              ));
+            },
+          ),
           SliverToBoxAdapter(child: _buildCarePromise()),
           const SliverToBoxAdapter(child: SizedBox(height: 32)),
         ],
@@ -236,7 +243,9 @@ class _ServiceCard extends StatelessWidget {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Container(width: 48, height: 48,
               decoration: BoxDecoration(color: color.withOpacity(.08), borderRadius: BorderRadius.circular(12)),
-              child: Center(child: Icon(_serviceIcon(s['name'] as String), size: 24, color: color))),
+              child: Center(child: s['added'] == true
+                ? Text(s['icon'] as String, style: const TextStyle(fontSize: 24))
+                : Icon(_serviceIcon(s['name'] as String), size: 24, color: color))),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(s['name'] as String, style: GoogleFonts.poppins(
