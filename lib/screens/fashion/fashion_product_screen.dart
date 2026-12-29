@@ -12,12 +12,16 @@ import 'fashion_widgets.dart';
 /// One product: photos, description, size, colour and amount.
 class FashionProductScreen extends StatefulWidget {
   final FashionProduct product;
+
+  /// Chosen before opening, on the front page.
+  final String? size;
   final FashionService service;
   final FashionBasket basket;
   final Future<bool> Function(BuildContext, Uri) openLink;
   const FashionProductScreen(
       {super.key,
       required this.product,
+      this.size,
       required this.service,
       required this.basket,
       this.openLink = openStoreWhatsApp});
@@ -31,7 +35,11 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
   late final _sizes = {for (final v in _p.variants) v.size}.toList();
   late final _colours = {for (final v in _p.variants) v.colour}.toList();
   // A single choice needs no question.
-  late String? _size = _sizes.length == 1 ? _sizes.first : null;
+  late String? _size = _sizes.length == 1
+      ? _sizes.first
+      : _sizes.contains(widget.size)
+          ? widget.size
+          : null;
   late String? _colour = _colours.length == 1 ? _colours.first : null;
   int _qty = 1, _photo = 0;
 
@@ -120,7 +128,7 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
                 style: GoogleFonts.poppins(
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
-                    color: kFashionColor)),
+                    color: kShopInk)),
             _choices('Size', _sizes, _size,
                 (v) => _available(size: v, colour: _colour), (v) => _size = v),
             _choices('Colour', _colours, _colour,
@@ -164,7 +172,7 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
           child: price == null
               ? FilledButton.icon(
-                  style: fashionButton(),
+                  style: shopButton(),
                   onPressed: _ask,
                   icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
                   label: const Text('Ask for the price on WhatsApp'))
@@ -178,7 +186,7 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: FilledButton(
-                        style: fashionButton(),
+                        style: shopButton(),
                         onPressed:
                             canBuy && !(chosen?.soldOut ?? false) ? _add : null,
                         child: Text(_p.soldOut ? 'Sold out' : 'Add to cart',

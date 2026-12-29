@@ -8,6 +8,15 @@ import '../main_screen.dart';
 
 const kFashionColor = Color(0xFF9D174D);
 
+// The shop's own colours, the same as in css/fashion.css on the website.
+const kShopNight = Color(0xFF16100D);
+const kShopInk = Color(0xFF1D1512);
+const kShopCream = Color(0xFFEADCCB);
+const kShopCard = Color(0xFFFCF5EC);
+const kShopGold = Color(0xFFD9A54E);
+const kShopGoldDark = Color(0xFF80560F);
+const kShopMuted = Color(0xFF5C4D42);
+
 IconData fashionCategoryIcon(String c) => switch (c) {
       "Women's Fashion" => Icons.woman_rounded,
       "Men's Fashion" => Icons.man_rounded,
@@ -125,18 +134,34 @@ class FashionMessage extends StatelessWidget {
       );
 }
 
-/// White app bar used by the shop pages.
+/// Dark app bar used by the shop pages.
 AppBar fashionBar(String title, {List<Widget>? actions}) => AppBar(
-      backgroundColor: AppTheme.white,
-      foregroundColor: AppTheme.navyDark,
+      backgroundColor: kShopNight,
+      foregroundColor: kShopCard,
       surfaceTintColor: Colors.transparent,
       title: Text(title,
           style: GoogleFonts.poppins(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.navyDark)),
+              fontSize: 18, fontWeight: FontWeight.w700, color: kShopCard)),
       actions: actions,
     );
+
+ButtonStyle shopButton({bool gold = false}) => FilledButton.styleFrom(
+    backgroundColor: gold ? kShopGold : kShopInk,
+    foregroundColor: gold ? kShopInk : kShopCard,
+    minimumSize: const Size(48, 48),
+    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 22),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+    textStyle:
+        GoogleFonts.poppins(fontSize: 14.5, fontWeight: FontWeight.w600));
+
+ButtonStyle shopOutline({bool light = false}) => OutlinedButton.styleFrom(
+    foregroundColor: light ? kShopCard : kShopInk,
+    minimumSize: const Size(48, 48),
+    padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 22),
+    side: BorderSide(color: light ? kShopCard : kShopInk),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+    textStyle:
+        GoogleFonts.poppins(fontSize: 14.5, fontWeight: FontWeight.w600));
 
 ButtonStyle fashionButton() => FilledButton.styleFrom(
     backgroundColor: kFashionColor,

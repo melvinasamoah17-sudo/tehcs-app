@@ -281,8 +281,10 @@ service cloud.firestore {
       allow delete: if isAdmin() || mine();
     }
 
-    // Products: everyone signed in can look; the admin manages all, approved
-    // sellers manage their own under their own shop name.
+    // Products: anyone can look at what is for sale, also on the website
+    // without signing in; hidden ones need a sign-in. The admin manages all,
+    // approved sellers manage their own under their own shop name, but only
+    // the admin chooses the best sellers.
     match /fashion_products/{docId} {
       function validProduct() {
         let d = request.resource.data;
@@ -302,10 +304,15 @@ service cloud.firestore {
           && request.resource.data.vendorName ==
                get(/databases/$(database)/documents/fashion_vendors/$(request.auth.uid)).data.shopName;
       }
-      allow read: if request.auth != null;
-      allow create: if validProduct() && (isAdmin() || forMyShop());
+      function best(d) {
+        return d.get('best', false);
+      }
+      allow read: if request.auth != null || resource.data.active == true;
+      allow create: if validProduct() && (isAdmin() ||
+        (forMyShop() && best(request.resource.data) == false));
       allow update: if validProduct() && (isAdmin() ||
-        (resource.data.vendorId == request.auth.uid && forMyShop()));
+        (resource.data.vendorId == request.auth.uid && forMyShop() &&
+         best(request.resource.data) == best(resource.data)));
       allow delete: if isAdmin() ||
         (request.auth != null && resource.data.vendorId == request.auth.uid);
     }

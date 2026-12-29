@@ -75,6 +75,9 @@ class FashionProduct {
   final List<String> images;
   final List<FashionVariant> variants;
   final bool active;
+
+  /// Shown under Best sellers. Only the admin can set it.
+  final bool best;
   final DateTime? createdAt;
 
   const FashionProduct({
@@ -89,6 +92,7 @@ class FashionProduct {
     this.images = const [],
     this.variants = const [],
     this.active = true,
+    this.best = false,
     this.createdAt,
   });
 
@@ -100,6 +104,11 @@ class FashionProduct {
   bool get soldOut => variants.every((v) => v.soldOut);
   bool get madeToOrder => variants.any((v) => v.qty == null);
   int get stock => variants.fold(0, (a, v) => a + (v.qty ?? 0));
+
+  /// Added in the last 30 days.
+  bool get isNew =>
+      createdAt != null &&
+      DateTime.now().difference(createdAt!) < const Duration(days: 30);
 
   FashionVariant? variant(String size, String colour) {
     for (final v in variants) {
@@ -124,6 +133,7 @@ class FashionProduct {
         ],
         variants: _maps(d['variants']).map(FashionVariant.fromMap).toList(),
         active: d['active'] == true,
+        best: d['best'] == true,
         createdAt: _date(d['createdAt']),
       );
 
@@ -138,6 +148,7 @@ class FashionProduct {
         'images': images,
         'variants': [for (final v in variants) v.toMap()],
         'active': active,
+        'best': best,
       };
 }
 

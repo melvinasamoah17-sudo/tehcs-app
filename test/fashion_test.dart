@@ -367,15 +367,39 @@ void main() {
             openLink: (_, l) async {
               links.add(l);
               return true;
-            }));
+            }),
+        size: const Size(390, 4600));
     for (final c in fashionCategories) {
       expect(find.widgetWithText(ChoiceChip, c), findsOneWidget);
     }
-    expect(find.text('GH₵ 250.00'), findsOneWidget);
-    await tap(tester, find.text('Shoes and Accessories'));
+    for (final t in [
+      'SHOP BY STYLE',
+      'FEATURED',
+      'NEW ARRIVALS',
+      'HOW TO ORDER',
+      'COMMON QUESTIONS'
+    ]) {
+      expect(find.text(t), findsOneWidget);
+    }
+    expect(find.text('BEST SELLERS'), findsNothing);
+    await tap(tester, find.widgetWithText(OutlinedButton, 'L'));
+    expect(find.text('Add to cart'), findsOneWidget);
+    expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'L'))
+            .selected,
+        isTrue);
+    await tester.pageBack();
+    await settle(tester);
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Shoes and Accessories'));
     expect(find.textContaining('Nothing here yet'), findsOneWidget);
-    await tap(tester, find.text("Women's Fashion"));
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Home'));
+    await tap(tester, find.text('View all'));
+    expect(find.text('Curly wig'), findsOneWidget);
+    await tap(tester, find.widgetWithText(ChoiceChip, "Women's Fashion"));
     expect(find.text('Curly wig'), findsNothing);
+    expect(find.text('GH₵ 250.00'), findsOneWidget);
+    expect(find.text('New'), findsOneWidget);
     await tap(tester, find.text('Ankara dress'));
 
     await tap(tester, find.text('Add to cart'));
@@ -506,6 +530,7 @@ void main() {
     await tap(tester, find.text('Edit'));
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Ghana (GH₵)'), '1,199.50');
+    await tap(tester, find.text('Best seller'));
     await tap(tester, find.text('Add another size or colour'));
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Size').last, 'M');
@@ -521,7 +546,8 @@ void main() {
     await tap(tester, find.text('Save product'));
     final p = (await real(tester, () => shop.load()))
         .firstWhere((p) => p.name == 'Ankara dress');
-    expect([p.priceGhs, p.stock, p.vendorName], [1199.5, 8, 'TEHCS']);
+    expect([p.priceGhs, p.stock, p.vendorName, p.best],
+        [1199.5, 8, 'TEHCS', true]);
 
     await tap(tester, find.byTooltip('Options for Curly wig'));
     await tap(tester, find.text('Hide from shop'));
@@ -567,7 +593,9 @@ void main() {
   testWidgets('UK customers see pounds, and only what is sold there',
       (tester) async {
     RegionService.notifier.value = AppRegion.uk;
-    await open(tester, FashionHomeScreen(service: shop, basket: basket));
+    await open(tester, FashionHomeScreen(service: shop, basket: basket),
+        size: const Size(390, 4600));
+    await tap(tester, find.text('View all'));
     expect(find.text('£30.00'), findsOneWidget);
     expect(find.text('Curly wig'), findsNothing);
     expect(find.text('Ask for price'), findsOneWidget);

@@ -478,6 +478,7 @@ class _FashionProductFormState extends State<FashionProductForm> {
   late String? _category =
       fashionCategories.contains(_old?.category) ? _old!.category : null;
   late bool _madeToOrder = _old?.madeToOrder ?? false;
+  late bool _best = _old?.best ?? false;
   late final _kept = [...?_old?.images];
   final _removed = <String>[];
   final _new = <Uint8List>[];
@@ -569,6 +570,7 @@ class _FashionProductFormState extends State<FashionProductForm> {
             images: _kept,
             variants: variants,
             active: _old?.active ?? true,
+            best: _best,
           ),
           newPhotos: _new,
           removed: _removed);
@@ -768,6 +770,17 @@ class _FashionProductFormState extends State<FashionProductForm> {
                             setState(() => _rows.add(_VariantRow())),
                         icon: const Icon(Icons.add_rounded),
                         label: const Text('Add another size or colour')),
+                  if (widget.shop == null)
+                    SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _best,
+                        onChanged: (v) => setState(() => _best = v),
+                        title: Text('Best seller',
+                            style: GoogleFonts.inter(
+                                fontWeight: FontWeight.w600, color: Dash.text)),
+                        subtitle: Text('Show it under Best sellers in the shop',
+                            style: GoogleFonts.inter(
+                                fontSize: 13, color: Dash.textMid))),
                   if (_error != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),

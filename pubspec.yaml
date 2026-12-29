@@ -61,6 +61,10 @@ flutter:
     - assets/images/ad_8.jpg
     - assets/images/laundry.jpg
     - assets/images/fashion.jpg
+    - assets/images/fashion_dresses.jpg
+    - assets/images/fashion_bags.jpg
+    - assets/images/fashion_tailored.jpg
+    - assets/images/fashion_mirror.jpg
     - assets/images/delivery_rider.jpg
     - assets/images/delivery_handover.jpg
     - assets/images/delivery.jpg

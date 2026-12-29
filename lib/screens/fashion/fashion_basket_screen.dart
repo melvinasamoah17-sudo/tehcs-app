@@ -327,7 +327,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
             ),
           const SizedBox(height: 18),
           FilledButton(
-            style: fashionButton(),
+            style: shopButton(),
             onPressed: lines.isEmpty || tooMany || _sending
                 ? null
                 : () => _order(lines, region),
@@ -427,7 +427,7 @@ class FashionOrderedScreen extends StatelessWidget {
             ),
           const SizedBox(height: 14),
           FilledButton(
-              style: fashionButton(),
+              style: shopButton(),
               onPressed: () => Navigator.pushReplacement(
                   context,
                   MaterialPageRoute(
