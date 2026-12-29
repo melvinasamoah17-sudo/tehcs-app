@@ -1,364 +1,418 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
 import 'package:google_fonts/google_fonts.dart';
-import 'dart:convert';
-import '../../theme/app_theme.dart';
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
+
 import '../../services/region_service.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/dash_theme.dart';
 
-// ─────────────────────────────────────────
-// OpenStreetMap + Nominatim
-// 100% FREE — no API key needed
-// Map tiles: OpenStreetMap (free forever)
-// Geocoding: Nominatim (free, no key required)
-// ─────────────────────────────────────────
+/// A point the customer chose on the map, with its address in words.
+class PickedPlace {
+  final String address;
+  final double lat, lng;
+  const PickedPlace(this.address, this.lat, this.lng);
+}
 
+/// Full-screen map with a pin in the middle. Move the map, tap it, search or
+/// use the phone's location, then confirm. Pops a [PickedPlace].
+///
+/// OpenStreetMap tiles and Nominatim addresses: free, no key needed. Their
+/// terms forbid searching while typing, so search runs on the keyboard button.
 class MapPickerScreen extends StatefulWidget {
-  final LatLng? initialLocation;
-  const MapPickerScreen({super.key, this.initialLocation});
+  final String title;
+  final PickedPlace? initial;
+  const MapPickerScreen(
+      {super.key, this.title = 'Choose a location', this.initial});
+
+  static Future<PickedPlace?> open(
+          BuildContext context, String title, PickedPlace? initial) =>
+      Navigator.push<PickedPlace>(
+          context,
+          MaterialPageRoute(
+              builder: (_) => MapPickerScreen(title: title, initial: initial)));
 
   @override
   State<MapPickerScreen> createState() => _MapPickerScreenState();
 }
 
 class _MapPickerScreenState extends State<MapPickerScreen> {
-  final _mapCtrl = MapController();
+  static const _headers = {
+    'User-Agent': 'TEHCS-App/1.0',
+    'Accept-Language': 'en',
+  };
 
-  // Default: Accra or London, depending on the user's country
-  LatLng _center = RegionService.current.mapCentre;
+  final _map = MapController();
+  final _search = TextEditingController();
+  Timer? _settle;
 
-  String _address  = 'Move the map to select location';
-  bool   _loading  = false;
-  bool   _locating = false;
-  bool   _isDragging = false;
+  late LatLng _centre = widget.initial == null
+      ? RegionService.current.mapCentre
+      : LatLng(widget.initial!.lat, widget.initial!.lng);
+
+  /// The address under the pin. Null until a point has been chosen, and while
+  /// a new one is being looked up.
+  late String? _address = widget.initial?.address;
+  late bool _chosen = widget.initial != null;
+  bool _moving = false, _locating = false, _searching = false;
+  int _lookup = 0;
+  List<PickedPlace>? _results;
+  String? _message;
 
   @override
   void initState() {
     super.initState();
-    if (widget.initialLocation != null) {
-      _center = widget.initialLocation!;
-      _reverseGeocode(_center);
-    } else {
-      _getCurrentLocation();
-    }
+    if (widget.initial == null) _useMyLocation(asked: false);
   }
 
-  // ── GPS ──
-  Future<void> _getCurrentLocation() async {
-    setState(() => _locating = true);
+  @override
+  void dispose() {
+    _settle?.cancel();
+    _search.dispose();
+    _map.dispose();
+    super.dispose();
+  }
+
+  Future<void> _useMyLocation({bool asked = true}) async {
+    setState(() {
+      _locating = true;
+      _message = null;
+    });
+    LatLng? found;
     try {
-      LocationPermission perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) {
-        perm = await Geolocator.requestPermission();
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
       }
-      if (perm == LocationPermission.deniedForever) {
-        setState(() => _locating = false);
-        return;
+      if (permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always) {
+        final at = await Geolocator.getCurrentPosition(
+            desiredAccuracy: LocationAccuracy.high,
+            timeLimit: const Duration(seconds: 10));
+        found = LatLng(at.latitude, at.longitude);
       }
-      final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-        timeLimit: const Duration(seconds: 10),
-      );
-      final loc = LatLng(pos.latitude, pos.longitude);
-      _mapCtrl.move(loc, 16);
-      setState(() => _center = loc);
-      await _reverseGeocode(loc);
     } catch (_) {}
-    if (mounted) setState(() => _locating = false);
-  }
-
-  // ── Reverse geocode using Nominatim (FREE) ──
-  Future<void> _reverseGeocode(LatLng pos) async {
-    setState(() { _loading = true; _address = 'Finding address...'; });
-    try {
-      final url = Uri.parse(
-        'https://nominatim.openstreetmap.org/reverse'
-        '?lat=${pos.latitude}&lon=${pos.longitude}'
-        '&format=json&addressdetails=1'
-      );
-      final res = await http.get(url, headers: {
-        'User-Agent': 'TEHCS-App/1.0 (admin@tehcs.com)',
-        'Accept-Language': 'en',
-      });
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        final addr = data['address'] as Map<String, dynamic>? ?? {};
-        final parts = [
-          addr['house_number'],
-          addr['road'] ?? addr['pedestrian'] ?? addr['path'],
-          addr['suburb'] ?? addr['neighbourhood'] ?? addr['quarter'],
-          addr['city'] ?? addr['town'] ?? addr['village'] ?? addr['county'],
-          addr['postcode'],
-          addr['state'],
-          addr['country'],
-        ].where((s) => s != null && s.toString().isNotEmpty).toList();
-        setState(() => _address = parts.take(5).join(', '));
-      } else {
-        setState(() => _address =
-          '${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}');
+    if (!mounted) return;
+    setState(() {
+      _locating = false;
+      if (found == null && asked) {
+        _message = 'We could not find your location. Check that location is '
+            'on for TEHCS, or search or move the map.';
       }
-    } catch (_) {
-      setState(() => _address =
-        '${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}');
-    }
-    if (mounted) setState(() => _loading = false);
+    });
+    // Don't pull the map away from a point chosen in the meantime.
+    if (found != null && (asked || !_chosen)) _goTo(found);
   }
 
-  void _onPositionChanged(MapPosition pos, bool hasGesture) {
-    if (hasGesture && pos.center != null) {
-      setState(() {
-        _center    = pos.center!;
-        _isDragging = true;
-        _address   = 'Release to confirm location...';
+  void _goTo(LatLng to, {String? address}) {
+    _settle?.cancel();
+    _map.move(to, _map.camera.zoom < 16 ? 16 : _map.camera.zoom);
+    setState(() {
+      _centre = to;
+      _chosen = true;
+      _moving = false;
+      _message = null;
+    });
+    if (address == null) {
+      _findAddress();
+    } else {
+      _lookup++;
+      setState(() => _address = address);
+    }
+  }
+
+  void _moved(MapPosition at, bool byHand) {
+    if (!byHand || at.center == null) return;
+    setState(() {
+      _centre = at.center!;
+      _chosen = true;
+      _moving = true;
+      _address = null;
+      _message = null;
+    });
+    // The map can keep gliding after the finger lifts.
+    _settle?.cancel();
+    _settle = Timer(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
+      setState(() => _moving = false);
+      _findAddress();
+    });
+  }
+
+  Future<dynamic> _get(String path, Map<String, String> query) async {
+    final r = await http
+        .get(
+            Uri.https('nominatim.openstreetmap.org', path,
+                {...query, 'format': 'json'}),
+            headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    if (r.statusCode != 200) throw Exception('Status ${r.statusCode}');
+    return jsonDecode(r.body);
+  }
+
+  Future<void> _findAddress() async {
+    final mine = ++_lookup, at = _centre;
+    setState(() => _address = null);
+    var text = '';
+    try {
+      final d = await _get('/reverse', {
+        'lat': '${at.latitude}',
+        'lon': '${at.longitude}',
+        'addressdetails': '1',
       });
-    }
+      final a = d['address'] as Map<String, dynamic>? ?? {};
+      text = {
+        a['house_number'],
+        a['road'] ?? a['pedestrian'] ?? a['path'],
+        a['suburb'] ?? a['neighbourhood'] ?? a['quarter'],
+        a['city'] ?? a['town'] ?? a['village'] ?? a['county'],
+        a['postcode'],
+        a['country'],
+      }.where((s) => s != null && '$s'.isNotEmpty).join(', ');
+    } catch (_) {}
+    if (!mounted || mine != _lookup) return;
+    // The pin itself is exact, so an unknown address doesn't stop anyone.
+    setState(() => _address = text.isNotEmpty
+        ? text
+        : 'Pinned location (${at.latitude.toStringAsFixed(5)}, '
+            '${at.longitude.toStringAsFixed(5)})');
   }
 
-  void _onPointerUp() {
-    if (_isDragging) {
-      setState(() => _isDragging = false);
-      _reverseGeocode(_center);
-    }
-  }
-
-  void _confirm() {
-    if (_loading) return;
-    Navigator.of(context).pop({
-      'address': _address,
-      'lat':     _center.latitude,
-      'lng':     _center.longitude,
+  Future<void> _find() async {
+    final words = _search.text.trim();
+    if (words.isEmpty || _searching) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _searching = true;
+      _message = null;
+      _results = null;
+    });
+    List<PickedPlace>? found;
+    try {
+      found = [
+        for (final p in await _get('/search', {
+          'q': words,
+          'limit': '6',
+          'countrycodes': RegionService.current.isUK ? 'gb' : 'gh',
+        }) as List)
+          PickedPlace('${p['display_name']}', double.parse('${p['lat']}'),
+              double.parse('${p['lon']}')),
+      ];
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _searching = false;
+      _results = found == null || found.isEmpty ? null : found;
+      _message = found == null
+          ? 'Search is not working right now. Please move the map instead.'
+          : found.isEmpty
+              ? 'Nothing found. Try the area or street name, or move the map.'
+              : null;
     });
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(children: [
-
-        // ── OPENSTREETMAP ──
-        Listener(
-          onPointerUp: (_) => _onPointerUp(),
-          child: FlutterMap(
-            mapController: _mapCtrl,
-            options: MapOptions(
-              initialCenter: _center,
-              initialZoom:   15,
-              onPositionChanged: _onPositionChanged,
-            ),
-            children: [
-              TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.tehcs.app',
-              ),
-            ],
-          ),
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Dash.page,
+        appBar: AppBar(
+          backgroundColor: AppTheme.navyDark,
+          foregroundColor: Colors.white,
+          title: Text(widget.title,
+              style: GoogleFonts.poppins(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white)),
         ),
-
-        // ── CENTRE PIN ──
-        IgnorePointer(
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  width: 48, height: 48,
-                  decoration: BoxDecoration(
-                    color: _isDragging ? AppTheme.gold : AppTheme.navy,
-                    shape: BoxShape.circle,
-                    boxShadow: [BoxShadow(
-                      color: (_isDragging ? AppTheme.gold : AppTheme.navy).withOpacity(.4),
-                      blurRadius: _isDragging ? 20 : 8,
-                      offset: const Offset(0, 4),
-                    )],
-                  ),
-                  child: const Icon(Icons.location_on_rounded, color: Colors.white, size: 28),
+        body: Column(children: [
+          _searchBar(),
+          Expanded(
+            child: Stack(children: [
+              FlutterMap(
+                mapController: _map,
+                options: MapOptions(
+                  initialCenter: _centre,
+                  initialZoom: widget.initial == null ? 12 : 17,
+                  maxZoom: 19,
+                  interactionOptions: const InteractionOptions(
+                      flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+                  onPositionChanged: _moved,
+                  onTap: (_, at) => _goTo(at),
                 ),
-                // Pin stem
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  width: 3,
-                  height: _isDragging ? 22 : 14,
-                  decoration: BoxDecoration(
-                    color: _isDragging ? AppTheme.gold : AppTheme.navy,
-                    borderRadius: BorderRadius.circular(2),
+                children: [
+                  TileLayer(
+                    urlTemplate:
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    userAgentPackageName: 'com.tehcs.app',
                   ),
-                ),
-                // Shadow
-                Container(
-                  width: _isDragging ? 14 : 8,
-                  height: _isDragging ? 5 : 3,
-                  decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(.2),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // ── TOP BAR ──
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(children: [
-              GestureDetector(
-                onTap: () => Navigator.pop(context),
+                ],
+              ),
+              _pin(),
+              Positioned(
+                right: 12,
+                bottom: 12,
+                child: Column(children: [
+                  _button(Icons.add, 'Zoom in',
+                      () => _map.move(_centre, _map.camera.zoom + 1)),
+                  const SizedBox(height: 8),
+                  _button(Icons.remove, 'Zoom out',
+                      () => _map.move(_centre, _map.camera.zoom - 1)),
+                  const SizedBox(height: 8),
+                  _button(Icons.my_location_rounded, 'Use my location',
+                      _locating ? null : _useMyLocation,
+                      busy: _locating),
+                ]),
+              ),
+              Positioned(
+                left: 6,
+                bottom: 4,
                 child: Container(
-                  width: 42, height: 42,
-                  decoration: BoxDecoration(
-                    color: Colors.white, shape: BoxShape.circle,
-                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(.15), blurRadius: 8)],
-                  ),
-                  child: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: AppTheme.navy),
+                  color: Colors.white70,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text('© OpenStreetMap contributors',
+                      style: GoogleFonts.inter(
+                          fontSize: 10, color: Colors.black87)),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(.1), blurRadius: 8)],
-                  ),
-                  child: Text('Drag map to select location',
-                    style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.navy)),
-                ),
-              ),
+              if (_results != null) _resultList(),
             ]),
           ),
-        ),
+          _bottom(),
+        ]),
+      );
 
-        // ── MY LOCATION BUTTON ──
-        Positioned(
-          right: 14, bottom: 200,
-          child: GestureDetector(
-            onTap: _getCurrentLocation,
-            child: Container(
-              width: 46, height: 46,
-              decoration: BoxDecoration(
-                color: Colors.white, shape: BoxShape.circle,
-                boxShadow: [BoxShadow(color: Colors.black.withOpacity(.15), blurRadius: 8)],
-              ),
-              child: _locating
-                ? const Padding(padding: EdgeInsets.all(12),
-                    child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.navy))
-                : const Icon(Icons.my_location_rounded, color: AppTheme.navy, size: 22),
-            ),
+  Widget _searchBar() => Container(
+        color: Dash.card,
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: TextField(
+          controller: _search,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => _find(),
+          style: GoogleFonts.inter(fontSize: 15, color: Dash.text),
+          decoration: InputDecoration(
+            hintText: 'Search a street, area or place',
+            prefixIcon: const Icon(Icons.search_rounded, size: 21),
+            suffixIcon: _searching
+                ? const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2)))
+                : IconButton(
+                    tooltip: 'Search',
+                    icon: const Icon(Icons.arrow_forward_rounded),
+                    onPressed: _find),
           ),
         ),
+      );
 
-        // ── ZOOM CONTROLS ──
-        Positioned(
-          right: 14, bottom: 260,
-          child: Column(children: [
-            _ZoomBtn(icon: Icons.add, onTap: () => _mapCtrl.move(_center, _mapCtrl.camera.zoom + 1)),
-            const SizedBox(height: 4),
-            _ZoomBtn(icon: Icons.remove, onTap: () => _mapCtrl.move(_center, _mapCtrl.camera.zoom - 1)),
+  Widget _resultList() => Positioned.fill(
+        child: Material(
+          color: Dash.card,
+          child: ListView(children: [
+            for (final p in _results!)
+              ListTile(
+                leading: Icon(Icons.place_outlined, color: Dash.accent),
+                title: Text(p.address,
+                    style: GoogleFonts.inter(
+                        fontSize: 14, height: 1.35, color: Dash.text)),
+                onTap: () {
+                  setState(() => _results = null);
+                  _goTo(LatLng(p.lat, p.lng), address: p.address);
+                },
+              ),
+            TextButton(
+                onPressed: () => setState(() => _results = null),
+                child: const Text('Back to the map')),
           ]),
         ),
+      );
 
-        // ── BOTTOM ADDRESS CARD ──
-        Positioned(
-          left: 0, right: 0, bottom: 0,
-          child: Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 20, offset: Offset(0, -4))],
-            ),
-            padding: EdgeInsets.fromLTRB(20, 14, 20, MediaQuery.of(context).padding.bottom + 16),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              // Handle
-              Container(width: 36, height: 4,
-                decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(2))),
-              const SizedBox(height: 14),
-
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 42, height: 42,
-                  decoration: BoxDecoration(
-                    color: _isDragging ? AppTheme.gold.withOpacity(.1) : AppTheme.navy.withOpacity(.08),
-                    borderRadius: BorderRadius.circular(10)),
-                  child: Icon(Icons.location_on_outlined,
-                    color: _isDragging ? AppTheme.gold : AppTheme.navy, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('SELECTED LOCATION', style: GoogleFonts.poppins(
-                    fontSize: 10, fontWeight: FontWeight.w600, color: AppTheme.textMute, letterSpacing: 1)),
-                  const SizedBox(height: 4),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    child: _loading
-                      ? Row(key: const ValueKey('loading'), children: [
-                          const SizedBox(width: 14, height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.navy)),
-                          const SizedBox(width: 8),
-                          Text('Finding address...', style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textMute)),
-                        ])
-                      : Text(_address,
-                          key: ValueKey(_address),
-                          style: GoogleFonts.inter(fontSize: 14, color: AppTheme.navyDark,
-                            fontWeight: FontWeight.w500, height: 1.4)),
-                  ),
-                  const SizedBox(height: 3),
-                  Text('${_center.latitude.toStringAsFixed(5)}, ${_center.longitude.toStringAsFixed(5)}',
-                    style: GoogleFonts.inter(fontSize: 10, color: AppTheme.textMute, fontWeight: FontWeight.w300)),
-                ])),
-              ]),
-              const SizedBox(height: 14),
-
-              SizedBox(width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: (_loading || _isDragging) ? null : _confirm,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.gold, foregroundColor: AppTheme.navyDark,
-                    padding: const EdgeInsets.symmetric(vertical: 15),
-                    shape: const StadiumBorder(), elevation: 0),
-                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    const Icon(Icons.check_rounded, size: 18),
-                    const SizedBox(width: 8),
-                    Text('Confirm This Location',
-                      style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: 0.3)),
+  /// The tip of the pin marks the middle of the map.
+  Widget _pin() => Positioned.fill(
+        child: IgnorePointer(
+          child: Center(
+            child: Transform.translate(
+              offset: Offset(0, _moving ? -30 : -23),
+              child: Icon(Icons.location_on,
+                  size: 52,
+                  color: AppTheme.red,
+                  shadows: const [
+                    Shadow(blurRadius: 8, color: Colors.black45)
                   ]),
-                ),
-              ),
-
-              const SizedBox(height: 6),
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Icon(Icons.info_outline, size: 11, color: AppTheme.textMute),
-                const SizedBox(width: 4),
-                Text('Powered by OpenStreetMap · Free forever',
-                  style: GoogleFonts.inter(fontSize: 10, color: AppTheme.textMute, fontWeight: FontWeight.w300)),
-              ]),
-            ]),
+            ),
           ),
         ),
-      ]),
-    );
-  }
-}
+      );
 
-class _ZoomBtn extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onTap;
-  const _ZoomBtn({required this.icon, required this.onTap});
+  Widget _button(IconData icon, String label, VoidCallback? onTap,
+          {bool busy = false}) =>
+      Material(
+        color: Dash.card,
+        shape: const CircleBorder(),
+        elevation: 3,
+        child: IconButton(
+          tooltip: label,
+          onPressed: onTap,
+          icon: busy
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : Icon(icon, color: Dash.accent, size: 22),
+        ),
+      );
 
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: onTap,
-    child: Container(
-      width: 40, height: 40,
-      decoration: BoxDecoration(
-        color: Colors.white, shape: BoxShape.circle,
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(.12), blurRadius: 6)]),
-      child: Icon(icon, color: AppTheme.navy, size: 20),
-    ),
-  );
+  Widget _bottom() => Material(
+        color: Dash.card,
+        elevation: 8,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                        _message ??
+                            (!_chosen
+                                ? 'Move the map until the pin is on the exact spot.'
+                                : _address ?? 'Finding the address…'),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                            fontSize: 14.5,
+                            height: 1.4,
+                            fontWeight: FontWeight.w500,
+                            color: _message != null ? Dash.red : Dash.text)),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: !_chosen || _moving || _address == null
+                        ? null
+                        : () => Navigator.pop(
+                            context,
+                            PickedPlace(_address!, _centre.latitude,
+                                _centre.longitude)),
+                    icon: const Icon(Icons.check_rounded, size: 20),
+                    label: const Text('Use this location'),
+                    style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.gold,
+                        foregroundColor: AppTheme.navyDark,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        textStyle: GoogleFonts.poppins(
+                            fontSize: 15, fontWeight: FontWeight.w700)),
+                  ),
+                ]),
+          ),
+        ),
+      );
 }

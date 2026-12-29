@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../theme/app_theme.dart';
+import '../../theme/dash_theme.dart';
 
 /// One customer game: where its leaderboard lives and its local best score.
 class GameInfo {
@@ -91,8 +92,8 @@ class LeaderboardSheet extends StatelessWidget {
       constraints:
           BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .7),
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-      decoration: const BoxDecoration(
-        color: AppTheme.white,
+      decoration: BoxDecoration(
+        color: Dash.card,
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
       child: SafeArea(
@@ -102,7 +103,7 @@ class LeaderboardSheet extends StatelessWidget {
             width: 40,
             height: 4,
             decoration: BoxDecoration(
-                color: AppTheme.border, borderRadius: BorderRadius.circular(2)),
+                color: Dash.border, borderRadius: BorderRadius.circular(2)),
           ),
           const SizedBox(height: 14),
           Row(children: [
@@ -114,7 +115,7 @@ class LeaderboardSheet extends StatelessWidget {
                   style: GoogleFonts.poppins(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
-                      color: AppTheme.navy)),
+                      color: Dash.accent)),
             ),
           ]),
           const SizedBox(height: 10),
@@ -129,7 +130,7 @@ class LeaderboardSheet extends StatelessWidget {
                   return Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text('Leaderboard unavailable right now.',
-                        style: GoogleFonts.inter(color: AppTheme.textMid)),
+                        style: GoogleFonts.inter(color: Dash.textMid)),
                   );
                 }
                 if (!snap.hasData) {
@@ -144,7 +145,7 @@ class LeaderboardSheet extends StatelessWidget {
                   return Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text('No scores yet. Be the first!',
-                        style: GoogleFonts.inter(color: AppTheme.textMid)),
+                        style: GoogleFonts.inter(color: Dash.textMid)),
                   );
                 }
                 return ListView.builder(
@@ -160,10 +161,10 @@ class LeaderboardSheet extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: mine
                             ? AppTheme.gold.withValues(alpha: .12)
-                            : AppTheme.offWhite,
+                            : Dash.field,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                            color: mine ? AppTheme.gold : AppTheme.border),
+                            color: mine ? AppTheme.gold : Dash.border),
                       ),
                       child: Row(children: [
                         SizedBox(
@@ -173,7 +174,7 @@ class LeaderboardSheet extends StatelessWidget {
                             style: GoogleFonts.poppins(
                                 fontSize: i < 3 ? 20 : 15,
                                 fontWeight: FontWeight.w800,
-                                color: AppTheme.textMid),
+                                color: Dash.textMid),
                           ),
                         ),
                         Expanded(
@@ -182,14 +183,14 @@ class LeaderboardSheet extends StatelessWidget {
                             style: GoogleFonts.poppins(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
-                                color: AppTheme.navy),
+                                color: Dash.accent),
                           ),
                         ),
                         Text('${d['best'] ?? 0}',
                             style: GoogleFonts.poppins(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w900,
-                                color: AppTheme.goldDark)),
+                                color: Dash.gold)),
                       ]),
                     );
                   },
@@ -236,17 +237,17 @@ class GameOverDialog extends StatelessWidget {
                 style: GoogleFonts.poppins(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
-                    color: AppTheme.navy)),
+                    color: Dash.accent)),
             const SizedBox(height: 6),
             Text('$score',
                 style: GoogleFonts.poppins(
                     fontSize: 44,
                     fontWeight: FontWeight.w900,
-                    color: AppTheme.goldDark)),
+                    color: Dash.gold)),
             Text(detail,
                 textAlign: TextAlign.center,
                 style:
-                    GoogleFonts.inter(fontSize: 13, color: AppTheme.textMid)),
+                    GoogleFonts.inter(fontSize: 13, color: Dash.textMid)),
             const SizedBox(height: 20),
             Row(children: [
               Expanded(
@@ -256,7 +257,7 @@ class GameOverDialog extends StatelessWidget {
                     game.showLeaderboard(context);
                   },
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.navy,
+                    foregroundColor: Dash.accent,
                     shape: const StadiumBorder(),
                     padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
@@ -272,7 +273,7 @@ class GameOverDialog extends StatelessWidget {
                     onAgain();
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.navy,
+                    backgroundColor: Dash.fill,
                     foregroundColor: Colors.white,
                     shape: const StadiumBorder(),
                     padding: const EdgeInsets.symmetric(vertical: 12),

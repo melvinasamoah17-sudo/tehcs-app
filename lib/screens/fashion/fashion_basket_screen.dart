@@ -5,6 +5,7 @@ import '../../services/fashion_service.dart';
 import '../../services/region_service.dart';
 import '../../services/store_service.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/dash_theme.dart';
 import '../store/store_screen.dart';
 import 'fashion_orders_screen.dart';
 import 'fashion_widgets.dart';
@@ -144,7 +145,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
           return PopScope(
             canPop: !_sending,
             child: Scaffold(
-              backgroundColor: AppTheme.white,
+              backgroundColor: Dash.plain,
               appBar: fashionBar('Your cart'),
               body: lines.isNotEmpty
                   ? _checkout(lines)
@@ -169,7 +170,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
             style: GoogleFonts.poppins(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
-                color: AppTheme.navyDark)),
+                color: Dash.text)),
       );
 
   Widget _field(TextEditingController c, String label,
@@ -215,7 +216,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
           : null;
     }
     final small = GoogleFonts.inter(
-        fontSize: 13.5, height: 1.45, color: AppTheme.textMid);
+        fontSize: 13.5, height: 1.45, color: Dash.textMid);
 
     return Form(
       key: _form,
@@ -236,7 +237,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
                   style: GoogleFonts.poppins(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
-                      color: AppTheme.navyDark)),
+                      color: Dash.text)),
             ),
           ]),
           if (sellers > 1)
@@ -305,7 +306,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(state.errorText!,
                       style:
-                          GoogleFonts.inter(fontSize: 13, color: AppTheme.red)),
+                          GoogleFonts.inter(fontSize: 13, color: Dash.red)),
                 ),
             ]),
           ),
@@ -322,7 +323,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
                     style: GoogleFonts.inter(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
-                        color: AppTheme.red)),
+                        color: Dash.red)),
               ),
             ),
           const SizedBox(height: 18),
@@ -362,7 +363,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
             if (l.variant.label.isNotEmpty)
               Text(l.variant.label,
                   style:
-                      GoogleFonts.inter(fontSize: 13, color: AppTheme.textMid)),
+                      GoogleFonts.inter(fontSize: 13, color: Dash.textMid)),
             Text(
                 price == null
                     ? 'Not sold in ${region.isUK ? 'the UK' : 'Ghana'}, so it is not in this order'
@@ -375,8 +376,8 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: price == null || short
-                        ? AppTheme.red
-                        : AppTheme.navyDark)),
+                        ? Dash.red
+                        : Dash.text)),
           ]),
         ),
         FashionStepper(
@@ -398,7 +399,7 @@ class FashionOrderedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: AppTheme.white,
+        backgroundColor: Dash.plain,
         appBar: fashionBar('Order received'),
         body: ListView(padding: const EdgeInsets.all(20), children: [
           const SizedBox(height: 12),
@@ -410,13 +411,13 @@ class FashionOrderedScreen extends StatelessWidget {
               style: GoogleFonts.poppins(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
-                  color: AppTheme.navyDark)),
+                  color: Dash.text)),
           const SizedBox(height: 6),
           Text(
               'Press send in WhatsApp so our team sees your order straight away. We then agree the price, payment and delivery with you by phone or in person. Follow every step in My orders.',
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
-                  fontSize: 14.5, height: 1.5, color: AppTheme.textMid)),
+                  fontSize: 14.5, height: 1.5, color: Dash.textMid)),
           const SizedBox(height: 20),
           for (final id in orderIds)
             StreamBuilder(

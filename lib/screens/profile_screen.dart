@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 import 'auth/login_screen.dart';
 import '../services/face_login.dart';
 import '../services/chat_service.dart';
@@ -13,6 +14,7 @@ import '../services/auth_routing.dart';
 import '../services/contact_helper.dart';
 import '../services/region_service.dart';
 import '../widgets/legal_links.dart';
+import '../widgets/dashboard_widgets.dart' show NightModeSwitch;
 import '../widgets/region_picker.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -191,9 +193,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             style: GoogleFonts.poppins(
                 fontSize: 20,
                 fontWeight: FontWeight.w900,
-                color: AppTheme.navy)),
+                color: Dash.accent)),
         content: Text('Are you sure you want to sign out?',
-            style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textMid)),
+            style: GoogleFonts.inter(fontSize: 14, color: Dash.textMid)),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -201,11 +203,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   style: GoogleFonts.poppins(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: AppTheme.textMute))),
+                      color: Dash.textMute))),
           ElevatedButton(
               onPressed: () => Navigator.pop(context, true),
               style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.navy,
+                  backgroundColor: Dash.fill,
                   shape: const StadiumBorder(),
                   elevation: 0),
               child: Text('Sign Out',
@@ -238,14 +240,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: Text('Delete Account',
             style: GoogleFonts.poppins(
-                fontSize: 20, fontWeight: FontWeight.w900, color: AppTheme.red)),
+                fontSize: 20, fontWeight: FontWeight.w900, color: Dash.red)),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(
               'This permanently deletes your TEHCS account, your profile, your '
               'support chat (messages, photos and voice notes), your quote '
               'requests, reviews and your call history. This cannot be undone.\n\n'
               'Past booking records are kept for our business records.',
-              style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textMid)),
+              style: GoogleFonts.inter(fontSize: 14, color: Dash.textMid)),
           if (usesPassword) ...[
             const SizedBox(height: 14),
             TextField(
@@ -263,7 +265,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   style: GoogleFonts.poppins(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: AppTheme.textMute))),
+                      color: Dash.textMute))),
           ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
               style: ElevatedButton.styleFrom(
@@ -338,17 +340,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.offWhite,
+      backgroundColor: Dash.page,
       body: CustomScrollView(
         slivers: [
           // ── HEADER ──
           SliverToBoxAdapter(child: _buildHeader()),
 
           if (!_loaded)
-            const SliverFillRemaining(
+            SliverFillRemaining(
                 child: Center(
                     child: CircularProgressIndicator(
-                        color: AppTheme.navy, strokeWidth: 2))),
+                        color: Dash.accent, strokeWidth: 2))),
 
           if (_loaded) ...[
             // ── EDIT / VIEW FORM ──
@@ -543,8 +545,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Color _dbsColor(String? status) => switch (status) {
         'Verified' => AppTheme.green,
-        'Expired' => AppTheme.red,
-        _ => AppTheme.goldDark,
+        'Expired' => Dash.red,
+        _ => Dash.gold,
       };
 
   // ─────────────────────────────────────────
@@ -697,6 +699,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             icon: Icons.public,
             label: 'Country: ${RegionService.current.flag} ${RegionService.current.name}',
             onTap: _changeCountry),
+        const NightModeSwitch(),
         _ActionRow(
             icon: Icons.lock_outline,
             label: 'Change Password',
@@ -793,7 +796,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.5)),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.navy,
+                    backgroundColor: Dash.fill,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: const StadiumBorder(),
@@ -813,8 +816,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.5)),
               style: OutlinedButton.styleFrom(
-                foregroundColor: AppTheme.red,
-                side: const BorderSide(color: AppTheme.red, width: 1.5),
+                foregroundColor: Dash.red,
+                side: BorderSide(color: Dash.red, width: 1.5),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: const StadiumBorder(),
               ),
@@ -827,10 +830,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Text('Delete Account',
                   style: GoogleFonts.inter(
                       fontSize: 13,
-                      color: AppTheme.red,
+                      color: Dash.red,
                       fontWeight: FontWeight.w500,
                       decoration: TextDecoration.underline,
-                      decorationColor: AppTheme.red)),
+                      decorationColor: Dash.red)),
             ),
           ],
         ],
@@ -853,9 +856,9 @@ class _Section extends StatelessWidget {
         _SectionHeader(title),
         Container(
           decoration: BoxDecoration(
-            color: AppTheme.white,
+            color: Dash.card,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppTheme.border),
+            border: Border.all(color: Dash.border),
             boxShadow: [
               BoxShadow(color: Colors.black.withOpacity(.03), blurRadius: 8)
             ],
@@ -885,7 +888,7 @@ class _SectionHeader extends StatelessWidget {
             style: GoogleFonts.poppins(
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
-                color: AppTheme.textMute,
+                color: Dash.textMute,
                 letterSpacing: 1.2)),
       );
 }
@@ -905,7 +908,7 @@ class _InfoRow extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, size: 18, color: AppTheme.textMute),
+          Icon(icon, size: 18, color: Dash.textMute),
           const SizedBox(width: 12),
           Expanded(
               child: Column(
@@ -915,15 +918,15 @@ class _InfoRow extends StatelessWidget {
                     style: GoogleFonts.poppins(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.textMute,
+                        color: Dash.textMute,
                         letterSpacing: 0.8)),
                 const SizedBox(height: 3),
                 Text(value,
                     style: GoogleFonts.inter(
                         fontSize: 14,
                         color: value == '—'
-                            ? AppTheme.textMute
-                            : AppTheme.navyDark,
+                            ? Dash.textMute
+                            : Dash.text,
                         fontWeight: FontWeight.w500),
                     maxLines: multiline ? 5 : 1,
                     overflow: TextOverflow.ellipsis),
@@ -955,28 +958,28 @@ class _EditField extends StatelessWidget {
                 style: GoogleFonts.poppins(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.textMute,
+                    color: Dash.textMute,
                     letterSpacing: 1.1)),
           ),
           TextField(
             controller: ctrl,
             keyboardType: type,
             maxLines: multiline ? 3 : 1,
-            style: GoogleFonts.inter(fontSize: 14, color: AppTheme.navyDark),
+            style: GoogleFonts.inter(fontSize: 14, color: Dash.text),
             decoration: InputDecoration(
-              prefixIcon: Icon(icon, size: 18, color: AppTheme.textMute),
+              prefixIcon: Icon(icon, size: 18, color: Dash.textMute),
               filled: true,
-              fillColor: AppTheme.white,
+              fillColor: Dash.card,
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppTheme.border)),
+                  borderSide: BorderSide(color: Dash.border)),
               enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppTheme.border)),
+                  borderSide: BorderSide(color: Dash.border)),
               focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide:
-                      const BorderSide(color: AppTheme.navy, width: 1.5)),
+                      BorderSide(color: Dash.accent, width: 1.5)),
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             ),
@@ -1001,16 +1004,16 @@ class _ActionRow extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(children: [
-            Icon(icon, size: 20, color: AppTheme.navy),
+            Icon(icon, size: 20, color: Dash.accent),
             const SizedBox(width: 12),
             Expanded(
                 child: Text(label,
                     style: GoogleFonts.inter(
                         fontSize: 14,
-                        color: AppTheme.navyDark,
+                        color: Dash.text,
                         fontWeight: FontWeight.w500))),
-            const Icon(Icons.arrow_forward_ios_rounded,
-                size: 14, color: AppTheme.textMute),
+            Icon(Icons.arrow_forward_ios_rounded,
+                size: 14, color: Dash.textMute),
           ]),
         ),
       );

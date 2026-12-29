@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import '../widgets/booking_extras.dart';
 import '../theme/app_theme.dart';
 import '../theme/dash_theme.dart';
 import '../widgets/dashboard_widgets.dart';
@@ -2244,6 +2245,7 @@ class _BookingRow extends StatelessWidget {
                   booking.address.isNotEmpty ? booking.address : '—'),
               if (booking.notes.isNotEmpty)
                 _row(Icons.notes_outlined, 'Notes', booking.notes),
+              BookingExtras.of(booking),
               const SizedBox(height: 10),
 
               // Assign staff

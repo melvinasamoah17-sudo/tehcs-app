@@ -39,7 +39,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>TEHCS uses the camera for video calls with our team and for photos in chat.</string>
+	<string>TEHCS uses the camera for video calls with our team and for photos you send us, such as a shopping list.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>TEHCS uses Face ID to unlock the app and confirm it's you.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
@@ -47,7 +47,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>TEHCS uses the microphone for voice messages and voice/video calls with our team.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>TEHCS lets you choose a profile photo from your library.</string>
+	<string>TEHCS lets you choose photos from your library, such as your profile photo or a shopping list.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

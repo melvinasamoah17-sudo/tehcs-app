@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../widgets/bottom_nav.dart';
 import '../services/session_control.dart';
 import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 
 // Customer screens
 import 'home_screen.dart';
@@ -67,6 +68,9 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _role = widget.role;
+    _open++;
+    _syncTheme();
+    ThemeController.changes.addListener(_recolour);
     MainScreen.tab.value = 0;
     MainScreen.tab.addListener(_onTabRequest);
     SharedPreferences.getInstance().then((p) {
@@ -93,7 +97,36 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     MainScreen.tab.removeListener(_onTabRequest);
+    ThemeController.changes.removeListener(_recolour);
+    _open--;
+    _syncTheme();
     super.dispose();
+  }
+
+  // ── Day / night ──
+  static int _open = 0;
+
+  /// A customer's day/night choice applies while this screen is open. Set
+  /// after the frame, because the app root rebuilds when it changes.
+  void _syncTheme() {
+    final role = _role;
+    WidgetsBinding.instance.addPostFrameCallback((_) =>
+        ThemeController.customerSession.value = _open > 0 && role == 'customer');
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// Redraws everything in the new colours, keeping what the customer typed
+  /// and where they had scrolled to.
+  void _recolour() {
+    void redraw(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(redraw);
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) redraw(context as Element);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   // ── Load role from Firestore in case it wasn't passed ──
@@ -107,6 +140,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       if (staffSnap.exists) {
         final r = staffSnap.data()?['role'] ?? 'staff';
         if (mounted) setState(() { _role = r; _roleLoaded = true; });
+        _syncTheme();
         return;
       }
       // Otherwise customer

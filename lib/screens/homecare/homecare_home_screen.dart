@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/added_services.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/dash_theme.dart';
 import '../booking_screen.dart';
 import '../../services/region_service.dart';
 
@@ -54,7 +55,7 @@ class _HomecareHomeScreenState extends State<HomecareHomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.offWhite,
+      backgroundColor: Dash.page,
       body: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(child: _buildHeader(context)),
@@ -131,10 +132,10 @@ class _HomecareHomeScreenState extends State<HomecareHomeScreen> {
       child: Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('EMERGENCY SOS', style: GoogleFonts.poppins(
-            fontSize: 14, fontWeight: FontWeight.w900, color: AppTheme.red, letterSpacing: 1)),
+            fontSize: 14, fontWeight: FontWeight.w900, color: Dash.red, letterSpacing: 1)),
           const SizedBox(height: 4),
           Text('Press if you or your loved one needs immediate assistance.',
-            style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textMid, fontWeight: FontWeight.w300, height: 1.5)),
+            style: GoogleFonts.inter(fontSize: 12, color: Dash.textMid, fontWeight: FontWeight.w300, height: 1.5)),
         ])),
         const SizedBox(width: 16),
         GestureDetector(
@@ -168,13 +169,13 @@ class _HomecareHomeScreenState extends State<HomecareHomeScreen> {
         child: Container(
           margin: EdgeInsets.only(right: f == items.last ? 0.0 : 8.0),
           padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(color: AppTheme.white, borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppTheme.border)),
+          decoration: BoxDecoration(color: Dash.card, borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Dash.border)),
           child: Column(children: [
-            Icon(f['icon'] as IconData, size: 22, color: AppTheme.navy),
+            Icon(f['icon'] as IconData, size: 22, color: Dash.accent),
             const SizedBox(height: 6),
             Text(f['text'] as String, textAlign: TextAlign.center,
-              style: GoogleFonts.inter(fontSize: 9, color: AppTheme.textMute, fontWeight: FontWeight.w300, height: 1.4)),
+              style: GoogleFonts.inter(fontSize: 9, color: Dash.textMute, fontWeight: FontWeight.w300, height: 1.4)),
           ]),
         ),
       )).toList()),
@@ -213,7 +214,7 @@ class _HomecareHomeScreenState extends State<HomecareHomeScreen> {
   Widget _sectionLabel(String t) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
     child: Text(t, style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w800,
-      color: AppTheme.navy, letterSpacing: 1.5)),
+      color: Dash.accent, letterSpacing: 1.5)),
   );
 }
 
@@ -231,8 +232,8 @@ class _ServiceCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       decoration: BoxDecoration(
-        color: Colors.white, borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.border),
+        color: Dash.card, borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Dash.border),
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(.04), blurRadius: 8, offset: const Offset(0, 2))],
       ),
       child: Column(children: [
@@ -245,19 +246,19 @@ class _ServiceCard extends StatelessWidget {
               decoration: BoxDecoration(color: color.withOpacity(.08), borderRadius: BorderRadius.circular(12)),
               child: Center(child: s['added'] == true
                 ? Text(s['icon'] as String, style: const TextStyle(fontSize: 24))
-                : Icon(_serviceIcon(s['name'] as String), size: 24, color: color))),
+                : Icon(_serviceIcon(s['name'] as String), size: 24, color: Dash.on(color)))),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(s['name'] as String, style: GoogleFonts.poppins(
-                fontSize: 15, fontWeight: FontWeight.w900, color: AppTheme.navy, letterSpacing: 0.3)),
+                fontSize: 15, fontWeight: FontWeight.w900, color: Dash.accent, letterSpacing: 0.3)),
               const SizedBox(height: 4),
               Text(s['desc'] as String, style: GoogleFonts.inter(
-                fontSize: 12, color: AppTheme.textMid, fontWeight: FontWeight.w300, height: 1.5)),
+                fontSize: 12, color: Dash.textMid, fontWeight: FontWeight.w300, height: 1.5)),
               const SizedBox(height: 8),
               Row(children: [
-                Icon(Icons.schedule_outlined, size: 12, color: AppTheme.textMute),
+                Icon(Icons.schedule_outlined, size: 12, color: Dash.textMute),
                 const SizedBox(width: 4),
-                Text(s['duration'] as String, style: GoogleFonts.inter(fontSize: 11, color: AppTheme.textMute, fontWeight: FontWeight.w300)),
+                Text(s['duration'] as String, style: GoogleFonts.inter(fontSize: 11, color: Dash.textMute, fontWeight: FontWeight.w300)),
                 const Spacer(),
                 GestureDetector(
                   onTap: onBook,

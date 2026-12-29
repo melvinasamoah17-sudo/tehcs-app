@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 import '../models/booking.dart';
 import 'cleaning/cleaning_home_screen.dart';
 import 'delivery/delivery_home_screen.dart';
@@ -30,6 +31,7 @@ import '../services/region_service.dart';
 import '../services/fashion_service.dart';
 import '../services/store_service.dart';
 import '../widgets/customer_notification_bell.dart';
+import '../widgets/dashboard_widgets.dart' show NightModeSwitch;
 import '../widgets/region_picker.dart';
 import '../widgets/review_sheet.dart';
 
@@ -307,10 +309,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final uid = FirebaseAuth.instance.currentUser?.uid;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark
+      value: (ThemeController.isDark
+              ? SystemUiOverlayStyle.light
+              : SystemUiOverlayStyle.dark)
           .copyWith(statusBarColor: Colors.transparent),
       child: Scaffold(
-        backgroundColor: AppTheme.white,
+        backgroundColor: Dash.plain,
         drawer: _buildMenu(),
         body: SafeArea(
           bottom: false,
@@ -388,12 +392,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: GoogleFonts.poppins(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.navyDark)),
+                    color: Dash.text)),
           ),
           if (action != null)
             TextButton(
               onPressed: onAction,
-              style: TextButton.styleFrom(foregroundColor: AppTheme.blue),
+              style: TextButton.styleFrom(foregroundColor: Dash.blue),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text(action,
                     style: GoogleFonts.inter(
@@ -414,8 +418,8 @@ class _HomeScreenState extends State<HomeScreen> {
           Builder(
             builder: (ctx) => IconButton(
               tooltip: 'Menu',
-              icon: const Icon(Icons.notes_rounded,
-                  size: 28, color: AppTheme.navyDark),
+              icon: Icon(Icons.notes_rounded,
+                  size: 28, color: Dash.text),
               onPressed: () => Scaffold.of(ctx).openDrawer(),
             ),
           ),
@@ -427,7 +431,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 builder: (_, region, __) => TextButton(
                   onPressed: () => showRegionPicker(context),
                   style: TextButton.styleFrom(
-                      foregroundColor: AppTheme.navyDark,
+                      foregroundColor: Dash.text,
                       padding: const EdgeInsets.symmetric(horizontal: 8)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     const Icon(Icons.location_on_outlined, size: 19),
@@ -444,6 +448,18 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
+          ),
+          IconButton(
+            tooltip: ThemeController.isDark
+                ? 'Switch to day mode'
+                : 'Switch to night mode',
+            icon: Icon(
+                ThemeController.isDark
+                    ? Icons.light_mode_outlined
+                    : Icons.dark_mode_outlined,
+                size: 25,
+                color: Dash.text),
+            onPressed: ThemeController.toggle,
           ),
           CustomerNotificationBell(notices: _notices),
         ]),
@@ -468,12 +484,12 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildMenu() {
     Widget item(IconData icon, String label, VoidCallback onTap) => Builder(
           builder: (ctx) => ListTile(
-            leading: Icon(icon, color: AppTheme.navy),
+            leading: Icon(icon, color: Dash.accent),
             title: Text(label,
                 style: GoogleFonts.inter(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.navyDark)),
+                    color: Dash.text)),
             onTap: () {
               Scaffold.of(ctx).closeDrawer();
               onTap();
@@ -481,7 +497,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
     return Drawer(
-      backgroundColor: AppTheme.white,
+      backgroundColor: Dash.plain,
       child: SafeArea(
         child: ListView(padding: const EdgeInsets.all(8), children: [
           Padding(
@@ -501,10 +517,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           style: GoogleFonts.poppins(
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
-                              color: AppTheme.navyDark)),
+                              color: Dash.text)),
                       Text('Home Care Service',
                           style: GoogleFonts.inter(
-                              fontSize: 13, color: AppTheme.textMid)),
+                              fontSize: 13, color: Dash.textMid)),
                     ]),
               ),
             ]),
@@ -533,6 +549,7 @@ class _HomeScreenState extends State<HomeScreen> {
           item(Icons.star_outline_rounded, 'Rate us',
               () => showReviewSheet(context)),
           item(Icons.person_outline_rounded, 'Account', MainScreen.openAccount),
+          const NightModeSwitch(),
         ]),
       ),
     );
@@ -551,7 +568,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: GoogleFonts.poppins(
                     fontSize: 17,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.navyDark)),
+                    color: Dash.text)),
           ),
           const SizedBox(width: 8),
           _WavingHand(),
@@ -562,27 +579,27 @@ class _HomeScreenState extends State<HomeScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: DecoratedBox(
           decoration: BoxDecoration(
-              color: AppTheme.light, borderRadius: BorderRadius.circular(12)),
+              color: Dash.light, borderRadius: BorderRadius.circular(12)),
           child: Row(children: [
             Expanded(
               child: TextField(
                 controller: _searchCtrl,
                 textInputAction: TextInputAction.search,
                 style:
-                    GoogleFonts.inter(color: AppTheme.navyDark, fontSize: 15),
+                    GoogleFonts.inter(color: Dash.text, fontSize: 15),
                 onChanged: (v) => setState(() => _query = v.trim()),
                 decoration: InputDecoration(
                   hintText: 'Search for services',
                   hintStyle:
-                      GoogleFonts.inter(color: AppTheme.textMid, fontSize: 15),
-                  prefixIcon: const Icon(Icons.search_rounded,
-                      color: AppTheme.textMid, size: 22),
+                      GoogleFonts.inter(color: Dash.textMid, fontSize: 15),
+                  prefixIcon: Icon(Icons.search_rounded,
+                      color: Dash.textMid, size: 22),
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
                           tooltip: 'Clear search',
-                          icon: const Icon(Icons.close_rounded,
-                              color: AppTheme.textMid, size: 20),
+                          icon: Icon(Icons.close_rounded,
+                              color: Dash.textMid, size: 20),
                           onPressed: () {
                             _searchCtrl.clear();
                             setState(() => _query = '');
@@ -596,11 +613,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
-            Container(width: 1, height: 26, color: AppTheme.textMute),
+            Container(width: 1, height: 26, color: Dash.textMute),
             IconButton(
               tooltip: 'Browse by category',
-              icon: const Icon(Icons.tune_rounded,
-                  color: AppTheme.textMid, size: 22),
+              icon: Icon(Icons.tune_rounded,
+                  color: Dash.textMid, size: 22),
               onPressed: () => MainScreen.tab.value = 1,
             ),
           ]),
@@ -716,8 +733,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   decoration: BoxDecoration(
                       color: AppTheme.gold.withValues(alpha: .15),
                       borderRadius: BorderRadius.circular(14)),
-                  child: const Icon(Icons.event_available_rounded,
-                      color: AppTheme.goldDark),
+                  child: Icon(Icons.event_available_rounded,
+                      color: Dash.gold),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -728,10 +745,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             style: GoogleFonts.poppins(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
-                                color: AppTheme.navy)),
+                                color: Dash.accent)),
                         Text('Book a service and it will show here.',
                             style: GoogleFonts.inter(
-                                fontSize: 12.5, color: AppTheme.textMid)),
+                                fontSize: 12.5, color: Dash.textMid)),
                       ]),
                 ),
               ]),
@@ -780,7 +797,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             style: GoogleFonts.poppins(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,
-                                color: AppTheme.navy)),
+                                color: Dash.accent)),
                         Text(
                             [
                               if (when != null) DateFormat('EEE').format(when),
@@ -790,7 +807,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.inter(
-                                fontSize: 12.5, color: AppTheme.textMid)),
+                                fontSize: 12.5, color: Dash.textMid)),
                         const SizedBox(height: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -806,7 +823,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   fontWeight: FontWeight.w700,
                                   color: active
                                       ? AppTheme.green
-                                      : AppTheme.goldDark)),
+                                      : Dash.gold)),
                         ),
                       ]),
                 ),
@@ -817,7 +834,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ElevatedButton(
                     onPressed: () => MainScreen.tab.value = 2,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.navy,
+                      backgroundColor: Dash.fill,
                       foregroundColor: Colors.white,
                       elevation: 0,
                       shape: const StadiumBorder(),
@@ -833,8 +850,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: OutlinedButton(
                     onPressed: () => MainScreen.openChat(context),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTheme.navy,
-                      side: const BorderSide(color: AppTheme.border),
+                      foregroundColor: Dash.accent,
+                      side: BorderSide(color: Dash.border),
                       shape: const StadiumBorder(),
                       padding: const EdgeInsets.symmetric(vertical: 11),
                     ),
@@ -855,9 +872,9 @@ class _HomeScreenState extends State<HomeScreen> {
         width: double.infinity,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: AppTheme.white,
+          color: Dash.card,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppTheme.border),
+          border: Border.all(color: Dash.border),
         ),
         child: child,
       );
@@ -883,13 +900,13 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 decoration: BoxDecoration(
-                  color: i == 0 ? AppTheme.navy : AppTheme.light,
+                  color: i == 0 ? Dash.fill : Dash.light,
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Column(children: [
                   Icon(actions[i].$1,
                       size: 22,
-                      color: i == 0 ? AppTheme.gold : AppTheme.navy),
+                      color: i == 0 ? AppTheme.gold : Dash.accent),
                   const SizedBox(height: 6),
                   FittedBox(
                       fit: BoxFit.scaleDown,
@@ -897,7 +914,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       style: GoogleFonts.inter(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: i == 0 ? Colors.white : AppTheme.navy))),
+                          color: i == 0 ? Colors.white : Dash.accent))),
                 ]),
               ),
             ),
@@ -1017,13 +1034,13 @@ class _HomeScreenState extends State<HomeScreen> {
       return Padding(
         padding: const EdgeInsets.all(32),
         child: Column(children: [
-          const Icon(Icons.search_off_rounded,
-              size: 40, color: AppTheme.textMute),
+          Icon(Icons.search_off_rounded,
+              size: 40, color: Dash.textMute),
           const SizedBox(height: 12),
           Text(
             'Nothing found for "$_query"',
             textAlign: TextAlign.center,
-            style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textMute),
+            style: GoogleFonts.inter(fontSize: 14, color: Dash.textMute),
           ),
         ]),
       );
@@ -1037,7 +1054,7 @@ class _HomeScreenState extends State<HomeScreen> {
           style: GoogleFonts.poppins(
               fontSize: 13,
               fontWeight: FontWeight.w700,
-              color: AppTheme.textMute,
+              color: Dash.textMute,
               letterSpacing: 0.5),
         ),
         const SizedBox(height: 12),
@@ -1065,7 +1082,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ...products.map((p) => _SearchResultTile(
               name: p.name,
               icon: Icons.storefront_rounded,
-              color: AppTheme.goldDark,
+              color: Dash.gold,
               onTap: () => openStore(context, search: p.name),
             )),
       ]),
@@ -1096,11 +1113,11 @@ class _HomeScreenState extends State<HomeScreen> {
       stream: stream,
       builder: (_, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
-          return const Padding(
+          return Padding(
             padding: EdgeInsets.all(24),
             child: Center(
                 child: CircularProgressIndicator(
-                    color: AppTheme.navy, strokeWidth: 2)),
+                    color: Dash.accent, strokeWidth: 2)),
           );
         }
         final bookings = snap.data ?? [];
@@ -1110,24 +1127,24 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: AppTheme.white,
+                color: Dash.card,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.border),
+                border: Border.all(color: Dash.border),
               ),
               child: Column(children: [
-                const Icon(Icons.assignment_outlined,
-                    size: 32, color: AppTheme.textMute),
+                Icon(Icons.assignment_outlined,
+                    size: 32, color: Dash.textMute),
                 const SizedBox(height: 10),
                 Text('No bookings yet',
                     style: GoogleFonts.poppins(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.textMute)),
+                        color: Dash.textMute)),
                 const SizedBox(height: 4),
                 Text('Tap a service above to get started',
                     style: GoogleFonts.inter(
                         fontSize: 12,
-                        color: AppTheme.textMute,
+                        color: Dash.textMute,
                         fontWeight: FontWeight.w300)),
               ]),
             ),
@@ -1152,7 +1169,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: AppTheme.navyDark,
+          color: Dash.panel,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Row(children: [
@@ -1338,9 +1355,9 @@ class _SearchResultTile extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: AppTheme.white,
+            color: Dash.card,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppTheme.border),
+            border: Border.all(color: Dash.border),
           ),
           child: Row(children: [
             Container(
@@ -1357,10 +1374,10 @@ class _SearchResultTile extends StatelessWidget {
                     style: GoogleFonts.poppins(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
-                        color: AppTheme.navy,
+                        color: Dash.accent,
                         letterSpacing: 0.3))),
-            const Icon(Icons.arrow_forward_ios_rounded,
-                size: 14, color: AppTheme.textMute),
+            Icon(Icons.arrow_forward_ios_rounded,
+                size: 14, color: Dash.textMute),
           ]),
         ),
       );
@@ -1375,8 +1392,8 @@ class _BookingTile extends StatelessWidget {
 
   Color get _statusColor => switch (booking.status) {
         'active' => AppTheme.green,
-        'complete' => AppTheme.navy,
-        _ => AppTheme.goldDark,
+        'complete' => Dash.accent,
+        _ => Dash.gold,
       };
 
   @override
@@ -1384,9 +1401,9 @@ class _BookingTile extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: AppTheme.white,
+          color: Dash.card,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppTheme.border),
+          border: Border.all(color: Dash.border),
         ),
         child: Row(children: [
           Text(booking.icon, style: const TextStyle(fontSize: 24)),
@@ -1400,7 +1417,7 @@ class _BookingTile extends StatelessWidget {
                   style: GoogleFonts.poppins(
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
-                      color: AppTheme.navy,
+                      color: Dash.accent,
                       letterSpacing: 0.3),
                 ),
                 const SizedBox(height: 3),
@@ -1408,7 +1425,7 @@ class _BookingTile extends StatelessWidget {
                   '${booking.date}  •  ${booking.time}',
                   style: GoogleFonts.inter(
                       fontSize: 12,
-                      color: AppTheme.textMute,
+                      color: Dash.textMute,
                       fontWeight: FontWeight.w300),
                 ),
               ])),
@@ -1530,7 +1547,7 @@ class _AdCarouselState extends State<_AdCarousel> {
                   width: 7,
                   height: 7,
                   decoration: BoxDecoration(
-                    color: _current == i ? AppTheme.blue : AppTheme.border,
+                    color: _current == i ? Dash.blue : Dash.border,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -1709,7 +1726,7 @@ class _HeaderStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Expanded(
         child: Material(
-          color: highlight ? AppTheme.gold.withValues(alpha: .2) : AppTheme.light,
+          color: highlight ? AppTheme.gold.withValues(alpha: .2) : Dash.light,
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
             onTap: onTap,
@@ -1723,14 +1740,14 @@ class _HeaderStat extends StatelessWidget {
                         style: GoogleFonts.poppins(
                             fontSize: 21,
                             fontWeight: FontWeight.w700,
-                            color: AppTheme.navyDark,
+                            color: Dash.text,
                             height: 1.1)),
                     const SizedBox(height: 2),
                     Text(label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.inter(
-                            fontSize: 12, color: AppTheme.textMid)),
+                            fontSize: 12, color: Dash.textMid)),
                   ]),
             ),
           ),
@@ -1755,7 +1772,7 @@ class _CategoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-        color: AppTheme.light,
+        color: Dash.light,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           onTap: onTap,
@@ -1783,14 +1800,14 @@ class _CategoryTile extends StatelessWidget {
                         style: GoogleFonts.poppins(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
-                            color: AppTheme.navyDark)),
+                            color: Dash.text)),
                   ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(caption,
                         maxLines: 1,
                         style: GoogleFonts.inter(
-                            fontSize: 12.5, color: AppTheme.textMid)),
+                            fontSize: 12.5, color: Dash.textMid)),
                   ),
                 ]),
           ),
@@ -1812,7 +1829,7 @@ class _ServicePhotoCard extends StatelessWidget {
     return SizedBox(
       width: 220,
       child: Material(
-        color: AppTheme.light,
+        color: Dash.light,
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -1845,7 +1862,7 @@ class _ServicePhotoCard extends StatelessWidget {
                             style: GoogleFonts.poppins(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.w700,
-                                color: AppTheme.navyDark)),
+                                color: Dash.text)),
                         const SizedBox(height: 2),
                         Text(
                             (division['subtitle'] as String)
@@ -1854,7 +1871,7 @@ class _ServicePhotoCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.inter(
                                 fontSize: 12.5,
-                                color: AppTheme.textMid,
+                                color: Dash.textMid,
                                 height: 1.35)),
                       ]),
                 ),

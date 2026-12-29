@@ -33,7 +33,7 @@ class _FashionOrdersScreenState extends State<FashionOrdersScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: AppTheme.offWhite,
+        backgroundColor: Dash.page,
         appBar: fashionBar('My fashion orders'),
         body: StreamBuilder(
           stream: _orders,
@@ -208,8 +208,8 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
               child: const Text('Keep order')),
           TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Cancel order',
-                  style: TextStyle(color: AppTheme.red))),
+              child: Text('Cancel order',
+                  style: TextStyle(color: Dash.red))),
         ],
       ),
     );
@@ -295,7 +295,7 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
         _box('Tracking', [
           if (o.status == 'cancelled')
             _step('Cancelled', o.reached('cancelled'),
-                done: true, last: true, color: AppTheme.red)
+                done: true, last: true, color: Dash.red)
           else
             for (final (i, step) in o.steps.indexed)
               _step(fashionStatus(step, delivery: o.delivery), o.reached(step),
@@ -472,8 +472,8 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
               child: Text(o.paid ? 'Mark as not paid' : 'Mark as paid')),
         TextButton(
             onPressed: _busy ? null : () => _cancel(o),
-            child: const Text('Cancel order',
-                style: TextStyle(color: AppTheme.red))),
+            child: Text('Cancel order',
+                style: TextStyle(color: Dash.red))),
         const SizedBox(height: 8),
       ];
 
@@ -515,7 +515,7 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
 
   Widget _step(String label, DateTime? at,
       {required bool done, required bool last, Color? color}) {
-    final c = done ? color ?? const Color(0xFF15803D) : Dash.textMute;
+    final c = done ? color ?? Dash.green : Dash.textMute;
     return IntrinsicHeight(
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Column(children: [

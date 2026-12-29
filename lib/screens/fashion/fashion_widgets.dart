@@ -3,7 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/fashion_service.dart';
 import '../../services/region_service.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/dash_theme.dart';
 import '../main_screen.dart';
 
 const kFashionColor = Color(0xFF9D174D);
@@ -40,10 +40,10 @@ class FashionPhoto extends StatelessWidget {
     final empty = Container(
       width: width,
       height: height,
-      color: AppTheme.light,
+      color: Dash.light,
       alignment: Alignment.center,
-      child: const Icon(Icons.checkroom_rounded,
-          color: AppTheme.textMute, size: 30),
+      child: Icon(Icons.checkroom_rounded,
+          color: Dash.textMute, size: 30),
     );
     if (url == null || url!.isEmpty) return empty;
     final shown = width != null && width!.isFinite ? width! : 400;
@@ -109,7 +109,7 @@ class FashionMessage extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 42, color: AppTheme.textMute),
+            Icon(icon, size: 42, color: Dash.textMute),
             const SizedBox(height: 12),
             Text(text,
                 textAlign: TextAlign.center,
@@ -118,7 +118,7 @@ class FashionMessage extends StatelessWidget {
                     height: 1.45,
                     color: Theme.of(context).brightness == Brightness.dark
                         ? Colors.white70
-                        : AppTheme.textMid)),
+                        : Dash.textMid)),
             if (action != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -146,8 +146,11 @@ AppBar fashionBar(String title, {List<Widget>? actions}) => AppBar(
     );
 
 ButtonStyle shopButton({bool gold = false}) => FilledButton.styleFrom(
-    backgroundColor: gold ? kShopGold : kShopInk,
-    foregroundColor: gold ? kShopInk : kShopCard,
+    // Always gold at night, when the near-black button would disappear.
+    backgroundColor:
+        gold || ThemeController.isDark ? kShopGold : kShopInk,
+    foregroundColor:
+        gold || ThemeController.isDark ? kShopInk : kShopCard,
     minimumSize: const Size(48, 48),
     padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 22),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),

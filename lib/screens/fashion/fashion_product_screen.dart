@@ -4,7 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../services/fashion_service.dart';
 import '../../services/region_service.dart';
 import '../../services/store_service.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/dash_theme.dart';
 import '../store/store_screen.dart';
 import 'fashion_basket_screen.dart';
 import 'fashion_widgets.dart';
@@ -106,7 +106,7 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
     final chosen = _chosen;
     final canBuy = price != null && !_p.soldOut;
     return Scaffold(
-      backgroundColor: AppTheme.white,
+      backgroundColor: Dash.plain,
       appBar: fashionBar(_p.category),
       body: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
         _photos(),
@@ -119,16 +119,16 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
                     fontSize: 20,
                     height: 1.3,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.navyDark)),
+                    color: Dash.text)),
             Text('Sold by ${_p.vendorName}',
                 style:
-                    GoogleFonts.inter(fontSize: 13.5, color: AppTheme.textMid)),
+                    GoogleFonts.inter(fontSize: 13.5, color: Dash.textMid)),
             const SizedBox(height: 8),
             Text(fashionPrice(_p, region),
                 style: GoogleFonts.poppins(
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
-                    color: kShopInk)),
+                    color: Dash.text)),
             _choices('Size', _sizes, _size,
                 (v) => _available(size: v, colour: _colour), (v) => _size = v),
             _choices('Colour', _colours, _colour,
@@ -148,8 +148,8 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: _p.soldOut || (chosen?.soldOut ?? false)
-                        ? AppTheme.red
-                        : const Color(0xFF15803D))),
+                        ? Dash.red
+                        : Dash.green)),
             if (price != null)
               Align(
                 alignment: Alignment.centerLeft,
@@ -162,7 +162,7 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
               _label('About this item'),
               Text(_p.description,
                   style: GoogleFonts.inter(
-                      fontSize: 14.5, height: 1.55, color: AppTheme.textMid)),
+                      fontSize: 14.5, height: 1.55, color: Dash.textMid)),
             ],
           ]),
         ),
@@ -228,7 +228,7 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
             style: GoogleFonts.poppins(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: AppTheme.navyDark)),
+                color: Dash.text)),
       );
 
   Widget _choices(String title, List<String> all, String? chosen,

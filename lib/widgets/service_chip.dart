@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 
 class ServiceChip extends StatelessWidget {
   final String name;
@@ -34,9 +35,9 @@ class ServiceChip extends StatelessWidget {
         margin: const EdgeInsets.only(right: 10),
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
         decoration: BoxDecoration(
-          color: AppTheme.white,
+          color: Dash.card,
           borderRadius: BorderRadius.circular(13),
-          border: Border.all(color: AppTheme.border),
+          border: Border.all(color: Dash.border),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6, offset: const Offset(0, 2))],
         ),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -48,7 +49,7 @@ class ServiceChip extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.poppins(
               fontSize: 11, fontWeight: FontWeight.w800,
-              color: AppTheme.navy, letterSpacing: 0.2, height: 1.2,
+              color: Dash.accent, letterSpacing: 0.2, height: 1.2,
             ),
           ),
           const SizedBox(height: 3),

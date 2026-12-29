@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 import '../models/chat_message.dart';
 import '../services/call_service.dart';
 import '../services/chat_service.dart';
@@ -254,7 +255,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     return Scaffold(
-      backgroundColor: AppTheme.offWhite,
+      backgroundColor: Dash.page,
       body: Column(children: [
         _buildHeader(),
         Expanded(child: _buildMessages(user)),
@@ -344,7 +345,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   if (v == 'whatsapp') _openWhatsApp();
                   if (v == 'delete') _deleteChat();
                 },
-                itemBuilder: (_) => const [
+                itemBuilder: (_) => [
                   PopupMenuItem(
                     value: 'whatsapp',
                     child: ListTile(
@@ -359,9 +360,9 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.delete_outline_rounded,
-                          color: AppTheme.red),
+                          color: Dash.red),
                       title: Text('Delete chat',
-                          style: TextStyle(color: AppTheme.red)),
+                          style: TextStyle(color: Dash.red)),
                     ),
                   ),
                 ],
@@ -383,14 +384,14 @@ class _ChatScreenState extends State<ChatScreen> {
           .snapshots(),
       builder: (_, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
-          return const Center(
+          return Center(
               child: CircularProgressIndicator(
-                  color: AppTheme.navy, strokeWidth: 2));
+                  color: Dash.accent, strokeWidth: 2));
         }
         if (snap.hasError) {
           return Center(
               child: Text('Error: ${snap.error}',
-                  style: GoogleFonts.inter(color: AppTheme.red, fontSize: 13)));
+                  style: GoogleFonts.inter(color: Dash.red, fontSize: 13)));
         }
 
         final docs = snap.data?.docs ?? [];
@@ -400,21 +401,21 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Padding(
             padding: const EdgeInsets.all(32),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.chat_bubble_outline_rounded,
-                  size: 52, color: AppTheme.navy),
+              Icon(Icons.chat_bubble_outline_rounded,
+                  size: 52, color: Dash.accent),
               const SizedBox(height: 16),
               Text('How can we help you?',
                   style: GoogleFonts.poppins(
                       fontSize: 22,
                       fontWeight: FontWeight.w900,
-                      color: AppTheme.navy)),
+                      color: Dash.accent)),
               const SizedBox(height: 8),
               Text(
                   'Send us a message or use a quick reply below.\nOur team is ready to help.',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.inter(
                       fontSize: 13,
-                      color: AppTheme.textMute,
+                      color: Dash.textMute,
                       fontWeight: FontWeight.w300,
                       height: 1.6)),
             ]),
@@ -454,14 +455,14 @@ class _ChatScreenState extends State<ChatScreen> {
   // ─────────────────────────────────────────
   Widget _buildQuickChips() {
     return Container(
-      color: AppTheme.white,
+      color: Dash.card,
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('QUICK REPLIES',
             style: GoogleFonts.poppins(
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
-                color: AppTheme.textMute,
+                color: Dash.textMute,
                 letterSpacing: 1)),
         const SizedBox(height: 8),
         SingleChildScrollView(
@@ -475,15 +476,15 @@ class _ChatScreenState extends State<ChatScreen> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 8),
                           decoration: BoxDecoration(
-                            color: AppTheme.navy.withOpacity(.06),
+                            color: Dash.accent.withOpacity(.06),
                             borderRadius: BorderRadius.circular(100),
                             border: Border.all(
-                                color: AppTheme.navy.withOpacity(.15)),
+                                color: Dash.accent.withOpacity(.15)),
                           ),
                           child: Text(q,
                               style: GoogleFonts.inter(
                                   fontSize: 12,
-                                  color: AppTheme.navy,
+                                  color: Dash.accent,
                                   fontWeight: FontWeight.w500)),
                         ),
                       ))
@@ -501,9 +502,9 @@ class _ChatScreenState extends State<ChatScreen> {
     return Container(
       padding: EdgeInsets.fromLTRB(
           12, 10, 12, MediaQuery.of(context).padding.bottom + 10),
-      decoration: const BoxDecoration(
-        color: AppTheme.white,
-        border: Border(top: BorderSide(color: AppTheme.border)),
+      decoration: BoxDecoration(
+        color: Dash.card,
+        border: Border(top: BorderSide(color: Dash.border)),
       ),
       child: ListenableBuilder(
         listenable: _recorder,
@@ -518,12 +519,12 @@ class _ChatScreenState extends State<ChatScreen> {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: AppTheme.navy.withOpacity(.08),
+                  color: Dash.accent.withOpacity(.08),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.navy.withOpacity(.15)),
+                  border: Border.all(color: Dash.accent.withOpacity(.15)),
                 ),
-                child: const Icon(Icons.camera_alt_rounded,
-                    color: AppTheme.navy, size: 22),
+                child: Icon(Icons.camera_alt_rounded,
+                    color: Dash.accent, size: 22),
               ),
             ),
             const SizedBox(width: 8),
@@ -531,21 +532,21 @@ class _ChatScreenState extends State<ChatScreen> {
             Expanded(
               child: Container(
                 decoration: BoxDecoration(
-                    color: AppTheme.offWhite,
+                    color: Dash.field,
                     borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: AppTheme.border)),
+                    border: Border.all(color: Dash.border)),
                 child: TextField(
                   controller: _msgCtrl,
                   maxLines: 4,
                   minLines: 1,
                   onTap: () => setState(() => _showChips = false),
                   style:
-                      GoogleFonts.inter(fontSize: 14, color: AppTheme.navyDark),
+                      GoogleFonts.inter(fontSize: 14, color: Dash.text),
                   decoration: InputDecoration(
                     hintText: 'Type your message...',
                     hintStyle: GoogleFonts.inter(
                         fontSize: 14,
-                        color: AppTheme.textMute,
+                        color: Dash.textMute,
                         fontWeight: FontWeight.w300),
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
@@ -565,7 +566,7 @@ class _ChatScreenState extends State<ChatScreen> {
               width: 42,
               height: 42,
               decoration: BoxDecoration(
-                  color: AppTheme.navy.withOpacity(.5),
+                  color: Dash.fill.withOpacity(.5),
                   shape: BoxShape.circle),
               child: const Padding(
                   padding: EdgeInsets.all(10),
@@ -578,8 +579,8 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Container(
                 width: 42,
                 height: 42,
-                decoration: const BoxDecoration(
-                    color: AppTheme.navy, shape: BoxShape.circle),
+                decoration: BoxDecoration(
+                    color: Dash.fill, shape: BoxShape.circle),
                 child: const Icon(Icons.send_rounded,
                     color: Colors.white, size: 20),
               ),
@@ -625,7 +626,7 @@ class _ImageSourceSheet extends StatelessWidget {
       margin: const EdgeInsets.all(16),
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
       decoration: BoxDecoration(
-        color: AppTheme.white,
+        color: Dash.card,
         borderRadius: BorderRadius.circular(24),
       ),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -633,20 +634,20 @@ class _ImageSourceSheet extends StatelessWidget {
             width: 36,
             height: 4,
             decoration: BoxDecoration(
-                color: AppTheme.border,
+                color: Dash.border,
                 borderRadius: BorderRadius.circular(2))),
         const SizedBox(height: 20),
         Text('Send a Photo',
             style: GoogleFonts.poppins(
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
-                color: AppTheme.navyDark)),
+                color: Dash.text)),
         const SizedBox(height: 6),
         Text(
             'Take a photo of what you need — shopping list,\nlocation, or anything for your carer.',
             textAlign: TextAlign.center,
             style: GoogleFonts.inter(
-                fontSize: 13, color: AppTheme.textMute, height: 1.5)),
+                fontSize: 13, color: Dash.textMute, height: 1.5)),
         const SizedBox(height: 24),
         Row(children: [
           // Camera option
@@ -656,7 +657,7 @@ class _ImageSourceSheet extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(vertical: 20),
               decoration: BoxDecoration(
-                color: AppTheme.navy,
+                color: Dash.fill,
                 borderRadius: BorderRadius.circular(18),
               ),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -683,23 +684,23 @@ class _ImageSourceSheet extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(vertical: 20),
               decoration: BoxDecoration(
-                color: AppTheme.offWhite,
+                color: Dash.field,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppTheme.border),
+                border: Border.all(color: Dash.border),
               ),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.photo_library_rounded,
-                    color: AppTheme.navy, size: 34),
+                    color: Dash.accent, size: 34),
                 const SizedBox(height: 10),
                 Text('Gallery',
                     style: GoogleFonts.poppins(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
-                        color: AppTheme.navyDark)),
+                        color: Dash.text)),
                 const SizedBox(height: 2),
                 Text('Choose from photos',
                     style: GoogleFonts.inter(
-                        fontSize: 11, color: AppTheme.textMute)),
+                        fontSize: 11, color: Dash.textMute)),
               ]),
             ),
           )),
@@ -710,7 +711,7 @@ class _ImageSourceSheet extends StatelessWidget {
           child: Text('Cancel',
               style: GoogleFonts.inter(
                   fontSize: 14,
-                  color: AppTheme.textMute,
+                  color: Dash.textMute,
                   fontWeight: FontWeight.w500)),
         ),
       ]),
@@ -745,7 +746,7 @@ class _ChatBubble extends StatelessWidget {
                 height: 30,
                 margin: const EdgeInsets.only(right: 6, bottom: 2),
                 decoration:
-                    BoxDecoration(color: AppTheme.navy, shape: BoxShape.circle),
+                    BoxDecoration(color: Dash.fill, shape: BoxShape.circle),
                 child: Center(
                     child: Text('T',
                         style: GoogleFonts.poppins(
@@ -758,14 +759,14 @@ class _ChatBubble extends StatelessWidget {
               constraints: BoxConstraints(
                   maxWidth: MediaQuery.of(context).size.width * .72),
               decoration: BoxDecoration(
-                color: isMe ? AppTheme.navy : AppTheme.white,
+                color: isMe ? Dash.fill : Dash.card,
                 borderRadius: BorderRadius.only(
                   topLeft: const Radius.circular(18),
                   topRight: const Radius.circular(18),
                   bottomLeft: Radius.circular(isMe ? 18 : 4),
                   bottomRight: Radius.circular(isMe ? 4 : 18),
                 ),
-                border: isMe ? null : Border.all(color: AppTheme.border),
+                border: isMe ? null : Border.all(color: Dash.border),
                 boxShadow: [
                   BoxShadow(
                       color: Colors.black.withOpacity(.05),
@@ -797,14 +798,14 @@ class _ChatBubble extends StatelessWidget {
                   style: GoogleFonts.poppins(
                       fontSize: 10,
                       fontWeight: FontWeight.w800,
-                      color: AppTheme.goldDark,
+                      color: Dash.gold,
                       letterSpacing: 0.3)),
               const SizedBox(height: 3),
             ],
             Text(msg.text,
                 style: GoogleFonts.inter(
                     fontSize: 14,
-                    color: isMe ? Colors.white : AppTheme.navyDark,
+                    color: isMe ? Colors.white : Dash.text,
                     fontWeight: FontWeight.w400,
                     height: 1.4)),
             const SizedBox(height: 4),
@@ -812,7 +813,7 @@ class _ChatBubble extends StatelessWidget {
               Text(time,
                   style: GoogleFonts.inter(
                       fontSize: 10,
-                      color: isMe ? Colors.white54 : AppTheme.textMute,
+                      color: isMe ? Colors.white54 : Dash.textMute,
                       fontWeight: FontWeight.w300)),
               if (isMe) ...[
                 const SizedBox(width: 4),
@@ -836,7 +837,7 @@ class _ChatBubble extends StatelessWidget {
             Text(time,
                 style: GoogleFonts.inter(
                     fontSize: 10,
-                    color: isMe ? Colors.white54 : AppTheme.textMute,
+                    color: isMe ? Colors.white54 : Dash.textMute,
                     fontWeight: FontWeight.w300)),
           ]),
     );
@@ -870,7 +871,7 @@ class _ChatBubble extends StatelessWidget {
               Text(time,
                   style: GoogleFonts.inter(
                       fontSize: 10,
-                      color: isMe ? Colors.white54 : AppTheme.textMute,
+                      color: isMe ? Colors.white54 : Dash.textMute,
                       fontWeight: FontWeight.w300)),
               if (isMe) ...[
                 const SizedBox(width: 4),
@@ -916,10 +917,10 @@ class _Base64Image extends StatelessWidget {
   Widget _placeholder() => Container(
       width: 220,
       height: 80,
-      color: isMe ? AppTheme.navyDark : AppTheme.offWhite,
+      color: isMe ? Dash.fill : Dash.field,
       child: Center(
           child: Icon(Icons.broken_image_outlined,
-              color: isMe ? Colors.white38 : AppTheme.textMute)));
+              color: isMe ? Colors.white38 : Dash.textMute)));
 }
 
 // ══════════════════════════════════════════
@@ -986,13 +987,13 @@ class _DateDivider extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-                color: AppTheme.white,
+                color: Dash.card,
                 borderRadius: BorderRadius.circular(100),
-                border: Border.all(color: AppTheme.border)),
+                border: Border.all(color: Dash.border)),
             child: Text(label,
                 style: GoogleFonts.inter(
                     fontSize: 11,
-                    color: AppTheme.textMute,
+                    color: Dash.textMute,
                     fontWeight: FontWeight.w300)),
           ),
         ),

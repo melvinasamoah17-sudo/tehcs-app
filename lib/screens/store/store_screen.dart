@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/region_service.dart';
 import '../../services/store_service.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/dash_theme.dart';
 import '../../widgets/region_picker.dart';
 import 'store_cart_screen.dart';
 import 'store_widgets.dart';
@@ -88,7 +89,7 @@ class _StoreScreenState extends State<StoreScreen> {
         isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: true,
-        backgroundColor: AppTheme.white,
+        backgroundColor: Dash.plain,
         builder: (_) => _ProductSheet(product: p, cart: _cart),
       );
 
@@ -107,16 +108,16 @@ class _StoreScreenState extends State<StoreScreen> {
                 Expanded(child: _body()),
               ])
             : Scaffold(
-                backgroundColor: AppTheme.white,
+                backgroundColor: Dash.plain,
                 appBar: AppBar(
-                  backgroundColor: AppTheme.white,
-                  foregroundColor: AppTheme.navyDark,
+                  backgroundColor: Dash.plain,
+                  foregroundColor: Dash.text,
                   surfaceTintColor: Colors.transparent,
                   title: Text('Store',
                       style: GoogleFonts.poppins(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
-                          color: AppTheme.navyDark)),
+                          color: Dash.text)),
                   actions: [..._actions(), const SizedBox(width: 4)],
                 ),
                 body: _body(),
@@ -128,7 +129,7 @@ class _StoreScreenState extends State<StoreScreen> {
           onPressed: () => showRegionPicker(context),
           child: Text(RegionService.current.isUK ? 'UK · £' : 'Ghana · GH₵',
               style: GoogleFonts.inter(
-                  fontWeight: FontWeight.w600, color: AppTheme.blue)),
+                  fontWeight: FontWeight.w600, color: Dash.blue)),
         ),
         IconButton(
           tooltip: 'Cart, ${_cart.count} items',
@@ -199,7 +200,7 @@ class _StoreScreenState extends State<StoreScreen> {
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     hintText: 'Search products',
-                    fillColor: AppTheme.light,
+                    fillColor: Dash.light,
                     prefixIcon: const Icon(Icons.search_rounded),
                     suffixIcon: _search.text.isEmpty
                         ? null
@@ -224,13 +225,13 @@ class _StoreScreenState extends State<StoreScreen> {
                       selected: c == category,
                       showCheckmark: false,
                       selectedColor: AppTheme.blue,
-                      backgroundColor: AppTheme.light,
+                      backgroundColor: Dash.light,
                       side: BorderSide.none,
                       labelStyle: GoogleFonts.inter(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color:
-                              c == category ? Colors.white : AppTheme.navyDark),
+                              c == category ? Colors.white : Dash.text),
                       onSelected: (_) => setState(() => _category = c),
                     ),
                   ),
@@ -242,7 +243,7 @@ class _StoreScreenState extends State<StoreScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                 child: Text(_error!,
-                    style: GoogleFonts.inter(color: AppTheme.red)),
+                    style: GoogleFonts.inter(color: Dash.red)),
               ),
             ),
           if (shown.isEmpty)
@@ -291,11 +292,11 @@ class _Message extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.all(32),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icon, size: 44, color: AppTheme.textMute),
+          Icon(icon, size: 44, color: Dash.textMute),
           const SizedBox(height: 12),
           Text(text,
               textAlign: TextAlign.center,
-              style: GoogleFonts.inter(fontSize: 15, color: AppTheme.textMid)),
+              style: GoogleFonts.inter(fontSize: 15, color: Dash.textMid)),
           if (onRetry != null) ...[
             const SizedBox(height: 16),
             FilledButton(onPressed: onRetry, child: const Text('Try again')),
@@ -324,11 +325,11 @@ class _ProductCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final off = product.offPercent(region);
     return Material(
-      color: AppTheme.white,
+      color: Dash.card,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppTheme.border),
+        side: BorderSide(color: Dash.border),
       ),
       child: InkWell(
         onTap: onOpen,
@@ -370,7 +371,7 @@ class _ProductCard extends StatelessWidget {
                             fontSize: 14,
                             height: 1.25,
                             fontWeight: FontWeight.w600,
-                            color: AppTheme.navyDark)),
+                            color: Dash.text)),
                     const SizedBox(height: 4),
                     StorePrice(product, region),
                     const Spacer(),
@@ -393,7 +394,7 @@ class _ProductCard extends StatelessWidget {
     if (product.soldOut) {
       return Text('Sold out',
           style: GoogleFonts.inter(
-              fontWeight: FontWeight.w600, color: AppTheme.red));
+              fontWeight: FontWeight.w600, color: Dash.red));
     }
     if (!product.canBuy(region)) {
       return TextButton(onPressed: onOpen, child: const Text('Ask us'));
@@ -408,7 +409,7 @@ class _ProductCard extends StatelessWidget {
     return IconButton.filled(
       tooltip: 'Add ${product.name} to cart',
       style: IconButton.styleFrom(
-          backgroundColor: AppTheme.navyDark, foregroundColor: Colors.white),
+          backgroundColor: Dash.fill, foregroundColor: Colors.white),
       onPressed: () => onQuantity(1),
       icon: const Icon(Icons.add_shopping_cart_rounded, size: 20),
     );
@@ -445,10 +446,10 @@ class _ProductSheet extends StatelessWidget {
                       style: GoogleFonts.poppins(
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
-                          color: AppTheme.navyDark)),
+                          color: Dash.text)),
                   if (product.unit.isNotEmpty)
                     Text('Per ${product.unit}',
-                        style: GoogleFonts.inter(color: AppTheme.textMid)),
+                        style: GoogleFonts.inter(color: Dash.textMid)),
                   const SizedBox(height: 6),
                   StorePrice(product, region, fontSize: 20),
                   const SizedBox(height: 4),
@@ -461,15 +462,15 @@ class _ProductSheet extends StatelessWidget {
                       style: GoogleFonts.inter(
                           fontWeight: FontWeight.w600,
                           color: product.soldOut
-                              ? AppTheme.red
-                              : const Color(0xFF15803D))),
+                              ? Dash.red
+                              : Dash.green)),
                   if (product.description.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Text(product.description,
                         style: GoogleFonts.inter(
                             fontSize: 15,
                             height: 1.5,
-                            color: AppTheme.textMid)),
+                            color: Dash.textMid)),
                   ],
                   const SizedBox(height: 18),
                   if (product.canBuy(region))
@@ -546,7 +547,7 @@ class _StoreHomeStripState extends State<StoreHomeStrip> {
               itemBuilder: (_, i) => SizedBox(
                 width: 140,
                 child: Material(
-                  color: AppTheme.light,
+                  color: Dash.light,
                   borderRadius: BorderRadius.circular(16),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
@@ -570,7 +571,7 @@ class _StoreHomeStripState extends State<StoreHomeStrip> {
                                           fontSize: 13,
                                           height: 1.25,
                                           fontWeight: FontWeight.w600,
-                                          color: AppTheme.navyDark)),
+                                          color: Dash.text)),
                                   StorePrice(newest[i], region, fontSize: 14),
                                 ]),
                           ),
@@ -586,14 +587,14 @@ class _StoreHomeStripState extends State<StoreHomeStrip> {
   Widget _banner(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Material(
-          color: AppTheme.light,
+          color: Dash.light,
           borderRadius: BorderRadius.circular(16),
           clipBehavior: Clip.antiAlias,
           child: ListTile(
-            leading: const Icon(Icons.storefront_rounded, color: AppTheme.blue),
+            leading: Icon(Icons.storefront_rounded, color: Dash.blue),
             title: Text('Twitchempire Store',
                 style: GoogleFonts.poppins(
-                    fontWeight: FontWeight.w600, color: AppTheme.navyDark)),
+                    fontWeight: FontWeight.w600, color: Dash.text)),
             subtitle:
                 const Text('Cereals, rice, canned foods, drinks and more'),
             trailing: const Icon(Icons.chevron_right_rounded),

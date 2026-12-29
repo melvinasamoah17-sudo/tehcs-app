@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/added_services.dart';
 import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 import 'booking_screen.dart';
 import 'delivery/delivery_home_screen.dart';
 import 'fashion/fashion_home_screen.dart';
@@ -877,7 +878,7 @@ class _ServicesScreenState extends State<ServicesScreen>
     final headerHeight = 12 + 40 * textScale + 10 + searchHeight + 10;
 
     return Scaffold(
-      backgroundColor: AppTheme.offWhite,
+      backgroundColor: Dash.page,
       body: NestedScrollView(
         headerSliverBuilder: (_, __) => [
           SliverAppBar(
@@ -1010,14 +1011,14 @@ class _ServicesScreenState extends State<ServicesScreen>
                   child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                    const Icon(Icons.search_off_rounded,
-                        size: 40, color: AppTheme.textMute),
+                    Icon(Icons.search_off_rounded,
+                        size: 40, color: Dash.textMute),
                     const SizedBox(height: 12),
                     Text('No services found',
                         style: GoogleFonts.poppins(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
-                            color: AppTheme.textMute)),
+                            color: Dash.textMute)),
                   ]));
             }
             return ListView.builder(
@@ -1122,11 +1123,11 @@ class _NonMedicalViewState extends State<_NonMedicalView> {
                     style: GoogleFonts.poppins(
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
-                        color: AppTheme.navyDark)),
+                        color: Dash.text)),
                 Text('Tap a card to explore — swipe or use arrows to browse',
                     style: GoogleFonts.inter(
                         fontSize: 12,
-                        color: AppTheme.textMute,
+                        color: Dash.textMute,
                         fontWeight: FontWeight.w300)),
               ])),
           // Dot indicators
@@ -1139,7 +1140,7 @@ class _NonMedicalViewState extends State<_NonMedicalView> {
               width: active ? 18 : 6,
               height: 6,
               decoration: BoxDecoration(
-                color: active ? cats[_topIndex].color : AppTheme.border,
+                color: active ? cats[_topIndex].color : Dash.border,
                 borderRadius: BorderRadius.circular(3),
               ),
             );
@@ -1177,7 +1178,7 @@ class _NonMedicalViewState extends State<_NonMedicalView> {
               style: GoogleFonts.poppins(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: AppTheme.textMute)),
+                  color: Dash.textMute)),
           _ArrowBtn(icon: Icons.arrow_forward_ios_rounded, onTap: _nextCard),
         ]),
       ),
@@ -1368,9 +1369,9 @@ class _ArrowBtn extends StatelessWidget {
         width: 48,
         height: 48,
         decoration: BoxDecoration(
-          color: AppTheme.white,
+          color: Dash.card,
           shape: BoxShape.circle,
-          border: Border.all(color: AppTheme.border),
+          border: Border.all(color: Dash.border),
           boxShadow: [
             BoxShadow(
                 color: Colors.black.withOpacity(.06),
@@ -1378,7 +1379,7 @@ class _ArrowBtn extends StatelessWidget {
                 offset: const Offset(0, 2))
           ],
         ),
-        child: Icon(icon, size: 18, color: AppTheme.navy),
+        child: Icon(icon, size: 18, color: Dash.accent),
       ),
     );
   }
@@ -1396,7 +1397,7 @@ class _SubcategoryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.offWhite,
+      backgroundColor: Dash.page,
       body: CustomScrollView(slivers: [
         SliverAppBar(
           pinned: true,
@@ -1487,9 +1488,9 @@ class _SubCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: AppTheme.white,
+        color: Dash.card,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.border),
+        border: Border.all(color: Dash.border),
         boxShadow: [
           BoxShadow(
               color: Colors.black.withOpacity(.04),
@@ -1529,17 +1530,17 @@ class _SubCard extends StatelessWidget {
                         style: GoogleFonts.poppins(
                             fontSize: 16,
                             fontWeight: FontWeight.w900,
-                            color: AppTheme.navy,
+                            color: Dash.accent,
                             letterSpacing: 0.3)),
                     const SizedBox(height: 4),
                     Row(children: [
                       Icon(Icons.schedule_outlined,
-                          size: 12, color: AppTheme.textMute),
+                          size: 12, color: Dash.textMute),
                       const SizedBox(width: 4),
                       Text(sub.duration,
                           style: GoogleFonts.inter(
                               fontSize: 11,
-                              color: AppTheme.textMute,
+                              color: Dash.textMute,
                               fontWeight: FontWeight.w300)),
                     ]),
                   ])),
@@ -1548,7 +1549,7 @@ class _SubCard extends StatelessWidget {
             Text(sub.desc,
                 style: GoogleFonts.inter(
                     fontSize: 13,
-                    color: AppTheme.textMid,
+                    color: Dash.textMid,
                     fontWeight: FontWeight.w300,
                     height: 1.55)),
           ]),
@@ -1642,9 +1643,9 @@ class _ServiceCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: AppTheme.white,
+        color: Dash.card,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.border),
+        border: Border.all(color: Dash.border),
         boxShadow: [
           BoxShadow(
               color: Colors.black.withOpacity(.04),
@@ -1677,7 +1678,7 @@ class _ServiceCard extends StatelessWidget {
                     child: service.added
                         ? Text(service.icon,
                             style: const TextStyle(fontSize: 26))
-                        : Icon(icon, size: 26, color: catColor)),
+                        : Icon(icon, size: 26, color: Dash.on(catColor))),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1694,7 +1695,7 @@ class _ServiceCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(100),
                       ),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(catIcon, size: 10, color: catColor),
+                        Icon(catIcon, size: 10, color: Dash.on(catColor)),
                         const SizedBox(width: 4),
                         Text(
                           service.cat.toUpperCase(),
@@ -1711,20 +1712,20 @@ class _ServiceCard extends StatelessWidget {
                       style: GoogleFonts.poppins(
                           fontSize: 16,
                           fontWeight: FontWeight.w900,
-                          color: AppTheme.navy,
+                          color: Dash.accent,
                           letterSpacing: 0.3),
                     ),
                     const SizedBox(height: 4),
                     // Duration badge
                     Row(children: [
                       Icon(Icons.schedule_outlined,
-                          size: 12, color: AppTheme.textMute),
+                          size: 12, color: Dash.textMute),
                       const SizedBox(width: 4),
                       Text(
                         service.duration,
                         style: GoogleFonts.inter(
                             fontSize: 11,
-                            color: AppTheme.textMute,
+                            color: Dash.textMute,
                             fontWeight: FontWeight.w300),
                       ),
                     ]),
@@ -1735,7 +1736,7 @@ class _ServiceCard extends StatelessWidget {
               service.desc,
               style: GoogleFonts.inter(
                   fontSize: 13,
-                  color: AppTheme.textMid,
+                  color: Dash.textMid,
                   fontWeight: FontWeight.w300,
                   height: 1.55),
             ),

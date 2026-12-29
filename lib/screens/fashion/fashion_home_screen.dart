@@ -119,8 +119,12 @@ class _FashionHomeScreenState extends State<FashionHomeScreen> {
       storeWhatsApp(RegionService.current,
           'Hello, I have a question about TEHCS Fashion & Style.'));
 
+  // The shop front keeps its cream and black look, day and night.
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) =>
+      Theme(data: AppTheme.theme, child: _page());
+
+  Widget _page() => ListenableBuilder(
         listenable: Listenable.merge(
             [_service.products, _basket, RegionService.notifier]),
         builder: (context, _) {

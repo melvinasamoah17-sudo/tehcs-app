@@ -3,7 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/fashion_service.dart';
 import '../../services/region_service.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/dash_theme.dart';
 import 'fashion_manage.dart';
 import 'fashion_widgets.dart';
 
@@ -53,7 +53,7 @@ class _FashionSellerScreenState extends State<FashionSellerScreen> {
           final shop = s.data;
           final approved = shop?.status == 'approved';
           return Scaffold(
-            backgroundColor: approved ? AppTheme.offWhite : AppTheme.white,
+            backgroundColor: approved ? Dash.page : Dash.plain,
             appBar: fashionBar(approved ? shop!.shopName : 'Sell with us'),
             body: s.hasError
                 ? const FashionMessage(Icons.cloud_off_rounded,
@@ -85,12 +85,12 @@ class _FashionSellerScreenState extends State<FashionSellerScreen> {
                   fontSize: 20,
                   height: 1.3,
                   fontWeight: FontWeight.w700,
-                  color: AppTheme.navyDark)),
+                  color: Dash.text)),
           const SizedBox(height: 8),
           Text(
               'Tell us about your shop. We check every seller before they start. Once approved, you add products, set your prices and prepare your own orders. Customers pay TEHCS, and TEHCS pays you after the order is finished.',
               style: GoogleFonts.inter(
-                  fontSize: 14.5, height: 1.5, color: AppTheme.textMid)),
+                  fontSize: 14.5, height: 1.5, color: Dash.textMid)),
           const SizedBox(height: 20),
           TextFormField(
             controller: _name,

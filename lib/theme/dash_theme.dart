@@ -3,45 +3,55 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_theme.dart';
 
-/// Day / night mode for the admin & staff side of the app.
-///
-/// The choice is saved on the device. It only applies while an admin or
-/// staff member is in the portal ([staffSession]); customer screens always
-/// use the day theme.
+/// Day / night mode. Staff (with the admin) and customers each have their own
+/// choice, saved on the device. It applies while they are signed in
+/// ([staffSession] or [customerSession]); sign-in screens are always day.
 class ThemeController {
   static const _prefKey = 'dash_dark_mode';
+  static const _customerKey = 'customer_dark_mode';
 
   /// What the admin/staff picked (persisted).
   static final darkPreferred = ValueNotifier<bool>(false);
 
+  /// What the customer picked (persisted).
+  static final customerDark = ValueNotifier<bool>(false);
+
   /// True while the admin/staff portal is open.
   static final staffSession = ValueNotifier<bool>(false);
 
-  /// Night mode is actually on right now.
-  static bool get isDark => darkPreferred.value && staffSession.value;
+  /// True while the customer's main screen is open.
+  static final customerSession = ValueNotifier<bool>(false);
 
-  /// Rebuilds when either value changes.
-  static final Listenable changes =
-      Listenable.merge([darkPreferred, staffSession]);
+  /// Night mode is actually on right now.
+  static bool get isDark => staffSession.value
+      ? darkPreferred.value
+      : customerSession.value && customerDark.value;
+
+  /// Rebuilds when any of them changes.
+  static final Listenable changes = Listenable.merge(
+      [darkPreferred, staffSession, customerDark, customerSession]);
 
   static Future<void> load() async {
     try {
       final p = await SharedPreferences.getInstance();
       darkPreferred.value = p.getBool(_prefKey) ?? false;
+      customerDark.value = p.getBool(_customerKey) ?? false;
     } catch (_) {}
   }
 
   static Future<void> toggle() async {
-    darkPreferred.value = !darkPreferred.value;
+    final staff = staffSession.value;
+    final choice = staff ? darkPreferred : customerDark;
+    choice.value = !choice.value;
     try {
       final p = await SharedPreferences.getInstance();
-      await p.setBool(_prefKey, darkPreferred.value);
+      await p.setBool(staff ? _prefKey : _customerKey, choice.value);
     } catch (_) {}
   }
 }
 
 /// Colours that follow day/night. Use these instead of AppTheme.white /
-/// offWhite / border / navyDark-as-text on admin & staff screens.
+/// offWhite / border / navyDark-as-text.
 class Dash {
   static bool get _d => ThemeController.isDark;
 
@@ -75,6 +85,29 @@ class Dash {
   /// Brand navy used for icons/labels/links; brightened at night so it
   /// stays readable on dark cards.
   static Color get accent => _d ? _nightAccent : AppTheme.navy;
+
+  /// Customer page backgrounds: off-white and plain white by day.
+  static Color get page => _d ? _nightBg : AppTheme.offWhite;
+  static Color get plain => _d ? _nightBg : AppTheme.white;
+
+  /// Search boxes and tiles.
+  static Color get light => _d ? _nightField : AppTheme.light;
+
+  /// Navy buttons and bubbles with white on them.
+  static Color get fill => _d ? const Color(0xFF34509E) : AppTheme.navy;
+
+  /// Dark navy panels with white on them.
+  static Color get panel => _d ? _nightField : AppTheme.navyDark;
+
+  // Text and icons in the other brand colours, brightened at night.
+  static Color get blue => _d ? const Color(0xFF6DB3F2) : AppTheme.blue;
+  static Color get gold => _d ? AppTheme.gold : AppTheme.goldDark;
+  static Color get red => _d ? const Color(0xFFFF8078) : AppTheme.red;
+  static Color get green =>
+      _d ? const Color(0xFF4ADE80) : const Color(0xFF15803D);
+
+  /// Any other colour used for text or icons on a card.
+  static Color on(Color c) => _d ? Color.lerp(c, Colors.white, .45)! : c;
 
   /// Bottom bar / header surfaces.
   static Color get bar => _d ? const Color(0xFF0F1B33) : AppTheme.white;

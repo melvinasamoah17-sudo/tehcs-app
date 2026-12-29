@@ -5,6 +5,9 @@ import 'package:image_picker/image_picker.dart';
 import '../../services/quote_service.dart';
 import '../../services/region_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/place_field.dart';
+import '../map/map_picker_screen.dart';
+import '../../theme/dash_theme.dart';
 
 /// Opens the "Request a quote" form and confirms once it has been sent.
 Future<void> showQuoteSheet(BuildContext context) async {
@@ -12,7 +15,7 @@ Future<void> showQuoteSheet(BuildContext context) async {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: AppTheme.white,
+    backgroundColor: Dash.card,
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
     builder: (_) => const QuoteForm(),
@@ -24,7 +27,7 @@ Future<void> showQuoteSheet(BuildContext context) async {
         : 'You seem to be offline. Your request will be sent when you\'re '
             'back online.'),
     backgroundColor:
-        result == QuoteResult.sent ? AppTheme.green : AppTheme.navy,
+        result == QuoteResult.sent ? AppTheme.green : Dash.fill,
     behavior: SnackBarBehavior.floating,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
   ));
@@ -32,7 +35,11 @@ Future<void> showQuoteSheet(BuildContext context) async {
 
 class QuoteForm extends StatefulWidget {
   final Future<QuoteResult> Function(QuoteRequest) send;
-  const QuoteForm({super.key, this.send = QuoteService.send});
+  final PickPlace pick;
+  const QuoteForm(
+      {super.key,
+      this.send = QuoteService.send,
+      this.pick = MapPickerScreen.open});
 
   @override
   State<QuoteForm> createState() => _QuoteFormState();
@@ -44,6 +51,7 @@ class _QuoteFormState extends State<QuoteForm> {
   final _address = TextEditingController();
   final _budget = TextEditingController();
   List<File> _photos = [];
+  PickedPlace? _place;
   bool _sending = false;
   String? _descriptionError;
   String? _error;
@@ -54,6 +62,16 @@ class _QuoteFormState extends State<QuoteForm> {
     _address.dispose();
     _budget.dispose();
     super.dispose();
+  }
+
+  Future<void> _pin() async {
+    FocusScope.of(context).unfocus();
+    final place = await widget.pick(context, 'Property location', _place);
+    if (place == null || !mounted) return;
+    setState(() {
+      _place = place;
+      if (_address.text.trim().isEmpty) _address.text = place.address;
+    });
   }
 
   Future<void> _pickPhotos() async {
@@ -91,6 +109,7 @@ class _QuoteFormState extends State<QuoteForm> {
       final result = await widget.send(QuoteRequest(
         description: description,
         address: _address.text.trim(),
+        place: _place,
         budget: _budget.text.trim(),
         photos: _photos,
       ));
@@ -124,7 +143,7 @@ class _QuoteFormState extends State<QuoteForm> {
                         width: 36,
                         height: 4,
                         decoration: BoxDecoration(
-                            color: AppTheme.border,
+                            color: Dash.border,
                             borderRadius: BorderRadius.circular(2))),
                   ),
                   const SizedBox(height: 18),
@@ -132,7 +151,7 @@ class _QuoteFormState extends State<QuoteForm> {
                       style: GoogleFonts.poppins(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
-                          color: AppTheme.navy)),
+                          color: Dash.accent)),
                   const SizedBox(height: 16),
                   _label('Describe the job'),
                   TextField(
@@ -157,6 +176,21 @@ class _QuoteFormState extends State<QuoteForm> {
                       maxLength: 300,
                       decoration: _deco(RegionService.current.addressHint)
                           .copyWith(counterText: '')),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _sending ? null : _pin,
+                    style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10)),
+                    icon: Icon(
+                        _place == null
+                            ? Icons.map_outlined
+                            : Icons.check_circle_outline,
+                        size: 20),
+                    label: Text(_place == null
+                        ? 'Pin it on the map'
+                        : 'Pinned on the map. Change'),
+                  ),
                   const SizedBox(height: 12),
                   _label('Budget (optional)'),
                   TextField(
@@ -222,12 +256,12 @@ class _QuoteFormState extends State<QuoteForm> {
             style: GoogleFonts.poppins(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: AppTheme.textMid)),
+                color: Dash.textMid)),
       );
 
   InputDecoration _deco(String hint) => InputDecoration(
         hintText: hint,
-        hintStyle: GoogleFonts.inter(fontSize: 13, color: AppTheme.textMid),
+        hintStyle: GoogleFonts.inter(fontSize: 13, color: Dash.textMid),
         contentPadding: const EdgeInsets.all(13),
       );
 }

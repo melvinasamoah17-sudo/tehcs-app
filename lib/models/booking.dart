@@ -22,6 +22,10 @@ class Booking {
   final String   phone;
   final DateTime? createdAt;
 
+  /// Pinned places as (button text, maps link), and the customer's photos.
+  final List<(String, String)> places;
+  final List<String> photos;
+
   const Booking({
     required this.id,
     required this.uid,
@@ -40,6 +44,8 @@ class Booking {
     required this.clientEmail,
     this.phone    = '',
     this.createdAt,
+    this.places   = const [],
+    this.photos   = const [],
   });
 
   factory Booking.fromFirestore(DocumentSnapshot doc) {
@@ -62,8 +68,29 @@ class Booking {
       clientEmail: d['clientEmail'] as String? ?? '',
       phone:       d['phone']       as String? ?? '',
       createdAt:  (d['createdAt']   as Timestamp?)?.toDate(),
+      places:      placesOf(d),
+      photos:      photosOf(d),
     );
   }
+
+  static String mapLink(num lat, num lng) =>
+      'https://www.google.com/maps/search/?api=1&query=$lat,$lng';
+
+  static List<(String, String)> placesOf(Map<String, dynamic> d) {
+    String? link(Object? lat, Object? lng) =>
+        lat is num && lng is num ? mapLink(lat, lng) : null;
+    final from = link(d['lat'], d['lng']), to = link(d['toLat'], d['toLng']);
+    return [
+      if (from != null) (to == null ? 'Open map' : 'Pickup map', from),
+      if (to != null) ('Drop-off map', to),
+    ];
+  }
+
+  /// Only photos kept in TEHCS's own storage are shown.
+  static List<String> photosOf(Map<String, dynamic> d) => [
+        for (final u in d['photoUrls'] is List ? d['photoUrls'] as List : const [])
+          if ('$u'.startsWith('https://firebasestorage.googleapis.com/')) '$u'
+      ];
 
   static String priceOf(Map<String, dynamic> d) =>
       '${d['agreedPrice'] ?? ''}'.trim();

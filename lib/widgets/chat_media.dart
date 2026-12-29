@@ -123,7 +123,7 @@ class _VoiceNotePlayerState extends State<VoiceNotePlayer> {
 
   @override
   Widget build(BuildContext context) {
-    final fg = widget.onDark ? Colors.white : AppTheme.navy;
+    final fg = widget.onDark ? Colors.white : Dash.accent;
     final track = widget.onDark ? Colors.white24 : Dash.border;
     final playing = _state == PlayerState.playing;
     final total = _dur.inMilliseconds <= 0 ? 1 : _dur.inMilliseconds;
@@ -205,7 +205,7 @@ class CallLogChip extends StatelessWidget {
           Icon(
             msg.callVideo ? Icons.videocam_rounded : Icons.call_rounded,
             size: 16,
-            color: missed ? AppTheme.red : AppTheme.green,
+            color: missed ? Dash.red : AppTheme.green,
           ),
           const SizedBox(width: 8),
           Text(msg.text,
@@ -453,14 +453,14 @@ Future<bool> showMessageActions(BuildContext context, {String? copyText}) async 
         const SizedBox(height: 8),
         if (copyText != null && copyText.isNotEmpty)
           ListTile(
-            leading: const Icon(Icons.copy_rounded, color: AppTheme.navy),
+            leading: Icon(Icons.copy_rounded, color: Dash.accent),
             title: const Text('Copy'),
             onTap: () => Navigator.pop(ctx, 'copy'),
           ),
         ListTile(
-          leading: const Icon(Icons.delete_outline_rounded, color: AppTheme.red),
-          title: const Text('Delete for everyone',
-              style: TextStyle(color: AppTheme.red)),
+          leading: Icon(Icons.delete_outline_rounded, color: Dash.red),
+          title: Text('Delete for everyone',
+              style: TextStyle(color: Dash.red)),
           onTap: () => Navigator.pop(ctx, 'delete'),
         ),
         const SizedBox(height: 8),

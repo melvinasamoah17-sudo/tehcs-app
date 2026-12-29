@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../screens/booking_screen.dart';
 import '../services/added_services.dart';
 import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 
 /// One titled list of services on a [ServicePage].
 class ServiceSection {
@@ -61,7 +62,7 @@ class _ServicePageState extends State<ServicePage> {
   Widget build(BuildContext context) {
     final w = widget;
     return Scaffold(
-      backgroundColor: AppTheme.offWhite,
+      backgroundColor: Dash.page,
       appBar: AppBar(
         backgroundColor: AppTheme.navyDark,
         foregroundColor: Colors.white,
@@ -118,7 +119,7 @@ class _ServicePageState extends State<ServicePage> {
                     fontSize: 15,
                     height: 1.5,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.navy)),
+                    color: Dash.accent)),
           ),
         ]),
       ),
@@ -126,7 +127,7 @@ class _ServicePageState extends State<ServicePage> {
   }
 
   TextStyle get _body =>
-      GoogleFonts.inter(fontSize: 14, color: AppTheme.textMid, height: 1.5);
+      GoogleFonts.inter(fontSize: 14, color: Dash.textMid, height: 1.5);
 
   Widget _photo(String asset, double ratio, {String? label}) => AspectRatio(
         aspectRatio: ratio,
@@ -144,7 +145,7 @@ class _ServicePageState extends State<ServicePage> {
 
   Widget _intro() => Container(
         width: double.infinity,
-        color: AppTheme.navyDark,
+        color: Dash.panel,
         padding: const EdgeInsets.fromLTRB(18, 18, 18, 22),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(widget.title,
@@ -189,7 +190,7 @@ class _ServicePageState extends State<ServicePage> {
             style: GoogleFonts.poppins(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
-                color: AppTheme.navyDark)),
+                color: Dash.text)),
       );
 
   Widget _service(Map<String, dynamic> s) {
@@ -197,9 +198,9 @@ class _ServicePageState extends State<ServicePage> {
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
       decoration: BoxDecoration(
-          color: Colors.white,
+          color: Dash.card,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.border)),
+          border: Border.all(color: Dash.border)),
       clipBehavior: Clip.antiAlias,
       child: Material(
         type: MaterialType.transparency,
@@ -211,7 +212,7 @@ class _ServicePageState extends State<ServicePage> {
               _iconBox(s['added'] == true
                   ? Text(s['icon'] as String,
                       style: const TextStyle(fontSize: 24))
-                  : Icon(widget.iconOf(name), size: 25, color: widget.color)),
+                  : Icon(widget.iconOf(name), size: 25, color: Dash.on(widget.color))),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -221,7 +222,7 @@ class _ServicePageState extends State<ServicePage> {
                           style: GoogleFonts.poppins(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
-                              color: AppTheme.navy)),
+                              color: Dash.accent)),
                       const SizedBox(height: 3),
                       Text(s['desc'] as String,
                           style: _body.copyWith(fontSize: 13)),
@@ -262,7 +263,7 @@ class _ServicePageState extends State<ServicePage> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _iconBox(Icon(icon, size: 24, color: widget.color)),
+        _iconBox(Icon(icon, size: 24, color: Dash.on(widget.color))),
         const SizedBox(width: 14),
         Expanded(
           child:
@@ -271,7 +272,7 @@ class _ServicePageState extends State<ServicePage> {
                 style: GoogleFonts.poppins(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.navy)),
+                    color: Dash.accent)),
             Text(desc, style: _body.copyWith(fontSize: 13)),
           ]),
         ),

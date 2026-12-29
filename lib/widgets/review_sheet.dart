@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/booking.dart';
 import '../services/region_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 
 /// Reviews live in `reviews/{uid}_{bookingId}` (one per booking) or
 /// `reviews/{uid}_app` (one general review of TEHCS). Saving again edits it.
@@ -66,7 +67,7 @@ Future<void> showReviewSheet(BuildContext context, {Booking? booking}) async {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text('Thank you for your review! 💛',
           style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
-      backgroundColor: AppTheme.navy,
+      backgroundColor: Dash.fill,
       behavior: SnackBarBehavior.floating,
     ));
   }
@@ -128,8 +129,8 @@ class _ReviewSheetState extends State<_ReviewSheet> {
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Container(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        decoration: const BoxDecoration(
-          color: AppTheme.white,
+        decoration: BoxDecoration(
+          color: Dash.card,
           borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
         ),
         child: SafeArea(
@@ -139,7 +140,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                  color: AppTheme.border,
+                  color: Dash.border,
                   borderRadius: BorderRadius.circular(2)),
             ),
             const SizedBox(height: 18),
@@ -149,7 +150,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
               style: GoogleFonts.poppins(
                   fontSize: 20,
                   fontWeight: FontWeight.w800,
-                  color: AppTheme.navy),
+                  color: Dash.accent),
             ),
             const SizedBox(height: 4),
             Text(
@@ -157,7 +158,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
                   ? 'Tell us about your experience with TEHCS.'
                   : 'Your feedback helps our team improve.',
               textAlign: TextAlign.center,
-              style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textMid),
+              style: GoogleFonts.inter(fontSize: 13, color: Dash.textMid),
             ),
             const SizedBox(height: 18),
             Row(
@@ -181,7 +182,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
                           size: 44,
                           color: i <= _rating
                               ? AppTheme.gold
-                              : AppTheme.textMute,
+                              : Dash.textMute,
                         ),
                       ),
                     ),
@@ -194,7 +195,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
                   style: GoogleFonts.poppins(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
-                      color: AppTheme.goldDark)),
+                      color: Dash.gold)),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -202,27 +203,27 @@ class _ReviewSheetState extends State<_ReviewSheet> {
               maxLines: 4,
               maxLength: 1000,
               textCapitalization: TextCapitalization.sentences,
-              style: GoogleFonts.inter(fontSize: 14, color: AppTheme.navyDark),
+              style: GoogleFonts.inter(fontSize: 14, color: Dash.text),
               decoration: InputDecoration(
                 hintText: 'What went well? What could be better? (optional)',
                 hintStyle:
-                    GoogleFonts.inter(fontSize: 13, color: AppTheme.textMute),
+                    GoogleFonts.inter(fontSize: 13, color: Dash.textMute),
                 filled: true,
-                fillColor: AppTheme.offWhite,
+                fillColor: Dash.field,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppTheme.border),
+                  borderSide: BorderSide(color: Dash.border),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppTheme.border),
+                  borderSide: BorderSide(color: Dash.border),
                 ),
               ),
             ),
             if (_error != null) ...[
               const SizedBox(height: 4),
               Text(_error!,
-                  style: GoogleFonts.inter(fontSize: 12.5, color: AppTheme.red)),
+                  style: GoogleFonts.inter(fontSize: 12.5, color: Dash.red)),
             ],
             const SizedBox(height: 12),
             SizedBox(
@@ -230,7 +231,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
               child: ElevatedButton(
                 onPressed: _saving ? null : _submit,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.navy,
+                  backgroundColor: Dash.fill,
                   foregroundColor: Colors.white,
                   shape: const StadiumBorder(),
                   padding: const EdgeInsets.symmetric(vertical: 14),

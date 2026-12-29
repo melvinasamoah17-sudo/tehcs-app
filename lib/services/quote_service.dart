@@ -2,16 +2,19 @@ import 'dart:async';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import '../screens/map/map_picker_screen.dart';
+import 'photo_upload.dart';
 
 class QuoteRequest {
   final String description, address, budget;
   final List<File> photos;
+  final PickedPlace? place;
   const QuoteRequest({
     required this.description,
     this.address = '',
     this.budget = '',
     this.photos = const [],
+    this.place,
   });
 }
 
@@ -35,16 +38,9 @@ class QuoteService {
     }
     final doc = FirebaseFirestore.instance.collection('quote_requests').doc();
 
-    final photoUrls = <String>[];
+    final List<String> photoUrls;
     try {
-      for (var i = 0; i < q.photos.length; i++) {
-        final ref = FirebaseStorage.instance
-            .ref('chat_images/${user.uid}/quote_${doc.id}_$i.jpg');
-        await ref
-            .putFile(q.photos[i], SettableMetadata(contentType: 'image/jpeg'))
-            .timeout(const Duration(seconds: 60));
-        photoUrls.add(await ref.getDownloadURL());
-      }
+      photoUrls = await uploadCustomerPhotos('quote_${doc.id}', q.photos);
     } catch (_) {
       throw const QuoteException(
           'Your photos could not be uploaded. Try again, or remove them and '
@@ -61,6 +57,8 @@ class QuoteService {
         'description': q.description,
         'address': q.address,
         'budget': q.budget,
+        if (q.place != null) 'lat': q.place!.lat,
+        if (q.place != null) 'lng': q.place!.lng,
         'photoUrls': photoUrls,
         'photoCount': photoUrls.length,
         'status': 'pending',

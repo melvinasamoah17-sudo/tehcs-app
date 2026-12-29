@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
+import '../../widgets/booking_extras.dart';
 import '../../theme/app_theme.dart';
 import '../../services/admin_notify.dart';
 import '../../services/contact_helper.dart';
@@ -576,6 +577,7 @@ class _JobCard extends StatelessWidget {
                 Expanded(child: Text(data['address'], style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textMute, fontWeight: FontWeight.w300), overflow: TextOverflow.ellipsis)),
               ]),
             ],
+            BookingExtras(data),
             if (data['status'] == 'pending') ...[
               const SizedBox(height: 12),
               Row(children: [

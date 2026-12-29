@@ -85,18 +85,18 @@ void main() {
   for (final (service, wanted, others) in [
     (
       'Food & Restaurant Pickup',
-      ['Please tell us what to collect'],
+      ['Type your list or add a photo of it'],
       ['Please select a pickup time', 'Please choose the size of your load']
     ),
     (
       'Airport Transfer',
       ['Please select a pickup time'],
-      ['Please tell us what to collect', 'Please choose the size of your load']
+      ['Type your list or add a photo of it', 'Please choose the size of your load']
     ),
     (
       'House Moving',
       ['Please choose the size of your load'],
-      ['Please select a pickup time', 'Please tell us what to collect']
+      ['Please select a pickup time', 'Type your list or add a photo of it']
     ),
   ]) {
     testWidgets('$service asks for what it needs', (tester) async {
@@ -104,8 +104,8 @@ void main() {
       await tester.tap(find.text('Send Booking'));
       await tester.pump();
       for (final m in [
-        'Please enter the pickup location',
-        'Please enter the destination',
+        'Please pin the pickup location on the map',
+        'Please pin the destination on the map',
         ...wanted
       ]) {
         expect(find.text(m), findsOneWidget);

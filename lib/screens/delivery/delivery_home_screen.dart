@@ -241,7 +241,7 @@ class DeliveryHomeScreen extends StatelessWidget {
           (
             Icons.route_outlined,
             'Tell us where',
-            'Enter the pickup location, the destination and any instructions.'
+            'Pin the pickup and the drop-off on the map. You can send a photo of your list.'
           ),
           (
             Icons.handshake_outlined,

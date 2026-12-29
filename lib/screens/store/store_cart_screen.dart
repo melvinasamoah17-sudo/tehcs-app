@@ -7,7 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/region_service.dart';
 import '../../services/store_service.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/dash_theme.dart';
 import 'store_screen.dart';
 import 'store_widgets.dart';
 
@@ -128,22 +128,22 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
         builder: (context, _) {
           final lines = _lines;
           return Scaffold(
-            backgroundColor: AppTheme.white,
+            backgroundColor: Dash.plain,
             appBar: AppBar(
-              backgroundColor: AppTheme.white,
-              foregroundColor: AppTheme.navyDark,
+              backgroundColor: Dash.plain,
+              foregroundColor: Dash.text,
               surfaceTintColor: Colors.transparent,
               title: Text('Your cart',
                   style: GoogleFonts.poppins(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: AppTheme.navyDark)),
+                      color: Dash.text)),
             ),
             body: lines.isEmpty
                 ? Center(
                     child: Text('Your cart is empty.',
                         style: GoogleFonts.inter(
-                            fontSize: 15, color: AppTheme.textMid)))
+                            fontSize: 15, color: Dash.textMid)))
                 : _checkout(lines),
           );
         },
@@ -155,7 +155,7 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
             style: GoogleFonts.poppins(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
-                color: AppTheme.navyDark)),
+                color: Dash.text)),
       );
 
   Widget _field(TextEditingController c, String label,
@@ -198,10 +198,10 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
                 style: GoogleFonts.poppins(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.navyDark)),
+                    color: Dash.text)),
           ]),
           Text('Delivery cost is agreed with you on WhatsApp.',
-              style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textMid)),
+              style: GoogleFonts.inter(fontSize: 13, color: Dash.textMid)),
           _heading('Delivery details'),
           _field(_name, 'Your name', error: 'Please enter your name.'),
           _field(_phone, 'Phone number',
@@ -236,13 +236,13 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(state.errorText!,
                       style:
-                          GoogleFonts.inter(fontSize: 13, color: AppTheme.red)),
+                          GoogleFonts.inter(fontSize: 13, color: Dash.red)),
                 ),
             ]),
           ),
           const SizedBox(height: 8),
           Text('Nothing is charged now. You pay after we confirm your order.',
-              style: GoogleFonts.inter(fontSize: 13, color: AppTheme.textMid)),
+              style: GoogleFonts.inter(fontSize: 13, color: Dash.textMid)),
           const SizedBox(height: 18),
           FilledButton.icon(
             onPressed: lines.isEmpty || _sending ? null : () => _send(lines),
@@ -281,7 +281,7 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
                     : storeMoney(price * l.quantity, region),
                 style: GoogleFonts.inter(
                     fontSize: 13,
-                    color: price == null ? AppTheme.red : AppTheme.textMid)),
+                    color: price == null ? Dash.red : Dash.textMid)),
           ]),
         ),
         StoreStepper(

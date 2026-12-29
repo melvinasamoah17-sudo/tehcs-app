@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
 import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 import '../models/booking.dart';
 import 'booking_screen.dart';
 import 'delivery/delivery_home_screen.dart';
@@ -12,6 +13,7 @@ import 'laundry/laundry_home_screen.dart';
 import '../widgets/animations.dart';
 import '../services/added_services.dart';
 import '../services/contact_helper.dart';
+import '../widgets/booking_extras.dart';
 import '../widgets/review_sheet.dart';
 
 class BookingsScreen extends StatefulWidget {
@@ -69,7 +71,7 @@ class _BookingsScreenState extends State<BookingsScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.offWhite,
+      backgroundColor: Dash.page,
       body: NestedScrollView(
         headerSliverBuilder: (_, __) => [
           SliverAppBar(
@@ -154,7 +156,7 @@ class _BookingsScreenState extends State<BookingsScreen>
       ),
       // FAB — new booking
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.navy,
+        backgroundColor: Dash.fill,
         foregroundColor: AppTheme.white,
         icon: const Icon(Icons.add),
         label: Text(
@@ -214,8 +216,8 @@ class _BookingsScreenState extends State<BookingsScreen>
         maxChildSize: 0.92,
         minChildSize: 0.4,
         builder: (_, ctrl) => Container(
-          decoration: const BoxDecoration(
-            color: AppTheme.white,
+          decoration: BoxDecoration(
+            color: Dash.card,
             borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
           ),
           child: Column(children: [
@@ -225,7 +227,7 @@ class _BookingsScreenState extends State<BookingsScreen>
               height: 4,
               margin: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(
-                  color: AppTheme.border,
+                  color: Dash.border,
                   borderRadius: BorderRadius.circular(2)),
             ),
             Padding(
@@ -236,12 +238,12 @@ class _BookingsScreenState extends State<BookingsScreen>
                   style: GoogleFonts.poppins(
                       fontSize: 16,
                       fontWeight: FontWeight.w900,
-                      color: AppTheme.navy,
+                      color: Dash.accent,
                       letterSpacing: 1),
                 ),
                 const Spacer(),
                 IconButton(
-                  icon: const Icon(Icons.close, color: AppTheme.textMute),
+                  icon: Icon(Icons.close, color: Dash.textMute),
                   onPressed: () => Navigator.pop(context),
                 ),
               ]),
@@ -268,7 +270,7 @@ class _BookingsScreenState extends State<BookingsScreen>
                             style: GoogleFonts.poppins(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                color: AppTheme.textMute,
+                                color: Dash.textMute,
                                 letterSpacing: 1.2),
                           ),
                         ),
@@ -290,13 +292,13 @@ class _BookingsScreenState extends State<BookingsScreen>
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: AppTheme.offWhite,
+                            color: Dash.field,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppTheme.border),
+                            border: Border.all(color: Dash.border),
                           ),
                           child: Row(children: [
                             Icon(_categoryIcon(s['cat']!),
-                                size: 24, color: AppTheme.navy),
+                                size: 24, color: Dash.accent),
                             const SizedBox(width: 12),
                             Expanded(
                                 child: Text(
@@ -304,11 +306,11 @@ class _BookingsScreenState extends State<BookingsScreen>
                               style: GoogleFonts.poppins(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w800,
-                                  color: AppTheme.navy,
+                                  color: Dash.accent,
                                   letterSpacing: 0.3),
                             )),
-                            const Icon(Icons.arrow_forward_ios_rounded,
-                                size: 14, color: AppTheme.textMute),
+                            Icon(Icons.arrow_forward_ios_rounded,
+                                size: 14, color: Dash.textMute),
                           ]),
                         ),
                       ),
@@ -338,9 +340,9 @@ class _BookingList extends StatelessWidget {
       stream: stream,
       builder: (_, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
-          return const Center(
+          return Center(
             child:
-                CircularProgressIndicator(color: AppTheme.navy, strokeWidth: 2),
+                CircularProgressIndicator(color: Dash.accent, strokeWidth: 2),
           );
         }
         if (snap.hasError) {
@@ -363,7 +365,7 @@ class _BookingList extends StatelessWidget {
           );
         }
         return RefreshIndicator(
-          color: AppTheme.navy,
+          color: Dash.accent,
           onRefresh: () async {},
           child: ListView.builder(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
@@ -393,9 +395,9 @@ class _BookingCard extends StatelessWidget {
 
   Color get _statusColor => switch (booking.status) {
         'active' => AppTheme.green,
-        'complete' => AppTheme.navy,
-        'cancelled' => AppTheme.red,
-        _ => AppTheme.goldDark,
+        'complete' => Dash.accent,
+        'cancelled' => Dash.red,
+        _ => Dash.gold,
       };
 
   IconData get _statusIcon => switch (booking.status) {
@@ -417,9 +419,9 @@ class _BookingCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
-        color: AppTheme.white,
+        color: Dash.card,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.border),
+        border: Border.all(color: Dash.border),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(.04),
@@ -466,7 +468,7 @@ class _BookingCard extends StatelessWidget {
                       style: GoogleFonts.poppins(
                           fontSize: 16,
                           fontWeight: FontWeight.w900,
-                          color: AppTheme.navy,
+                          color: Dash.accent,
                           letterSpacing: 0.3),
                     ),
                     const SizedBox(height: 3),
@@ -485,8 +487,8 @@ class _BookingCard extends StatelessWidget {
                   ])),
               // Actions menu
               PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert,
-                    color: AppTheme.textMute, size: 20),
+                icon: Icon(Icons.more_vert,
+                    color: Dash.textMute, size: 20),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12)),
                 onSelected: (val) => _handleAction(context, val),
@@ -494,7 +496,7 @@ class _BookingCard extends StatelessWidget {
                   _menuItem('call', Icons.phone_outlined, 'Call TEHCS'),
                   _menuItem('whatsapp', Icons.chat_outlined, 'WhatsApp'),
                   _menuItem('cancel', Icons.cancel_outlined, 'Cancel Booking',
-                      color: AppTheme.red,
+                      color: Dash.red,
                       enabled: booking.status == 'pending'),
                 ],
               ),
@@ -557,6 +559,8 @@ class _BookingCard extends StatelessWidget {
               ),
             ],
 
+            BookingExtras.of(booking),
+
             // ── Progress bar (not cancelled) ──
             if (booking.status != 'cancelled') ...[
               const SizedBox(height: 14),
@@ -582,7 +586,7 @@ class _BookingCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
                   value: _progress,
-                  backgroundColor: AppTheme.light,
+                  backgroundColor: Dash.light,
                   valueColor: AlwaysStoppedAnimation(_statusColor),
                   minHeight: 5,
                 ),
@@ -596,7 +600,7 @@ class _BookingCard extends StatelessWidget {
                 'Booked on ${DateFormat('d MMM yyyy, HH:mm').format(booking.createdAt!)}',
                 style: GoogleFonts.inter(
                     fontSize: 11,
-                    color: AppTheme.textMute,
+                    color: Dash.textMute,
                     fontWeight: FontWeight.w300),
               ),
             ],
@@ -617,7 +621,7 @@ class _BookingCard extends StatelessWidget {
                     style: GoogleFonts.poppins(
                         fontSize: 13, fontWeight: FontWeight.w700)),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppTheme.navy,
+                  foregroundColor: Dash.accent,
                   side: const BorderSide(color: AppTheme.gold),
                   shape: const StadiumBorder(),
                   padding: const EdgeInsets.symmetric(vertical: 10),
@@ -639,8 +643,8 @@ class _BookingCard extends StatelessWidget {
                     style: GoogleFonts.poppins(
                         fontSize: 13, fontWeight: FontWeight.w700)),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppTheme.navy,
-                  side: const BorderSide(color: AppTheme.border),
+                  foregroundColor: Dash.accent,
+                  side: BorderSide(color: Dash.border),
                   shape: const StadiumBorder(),
                   padding: const EdgeInsets.symmetric(vertical: 10),
                 ),
@@ -680,13 +684,13 @@ class _BookingCard extends StatelessWidget {
       value: val,
       enabled: enabled,
       child: Row(children: [
-        Icon(icon, size: 18, color: color ?? AppTheme.textMid),
+        Icon(icon, size: 18, color: color ?? Dash.textMid),
         const SizedBox(width: 10),
         Text(
           label,
           style: GoogleFonts.inter(
             fontSize: 14,
-            color: color ?? AppTheme.navyDark,
+            color: color ?? Dash.text,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -725,10 +729,10 @@ class _BookingCard extends StatelessWidget {
             style: GoogleFonts.poppins(
                 fontSize: 20,
                 fontWeight: FontWeight.w900,
-                color: AppTheme.navy)),
+                color: Dash.accent)),
         content: Text(
           'Are you sure you want to cancel your ${booking.service} booking?',
-          style: GoogleFonts.inter(fontSize: 14, color: AppTheme.textMid),
+          style: GoogleFonts.inter(fontSize: 14, color: Dash.textMid),
         ),
         actions: [
           TextButton(
@@ -737,7 +741,7 @@ class _BookingCard extends StatelessWidget {
                 style: GoogleFonts.poppins(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.textMute)),
+                    color: Dash.textMute)),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -780,7 +784,7 @@ class _DetailItem extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 14, color: AppTheme.textMute),
+          Icon(icon, size: 14, color: Dash.textMute),
           const SizedBox(width: 6),
           Expanded(
               child: Column(
@@ -791,7 +795,7 @@ class _DetailItem extends StatelessWidget {
                   style: GoogleFonts.poppins(
                       fontSize: 9,
                       fontWeight: FontWeight.w700,
-                      color: AppTheme.textMute,
+                      color: Dash.textMute,
                       letterSpacing: 0.8),
                 ),
                 const SizedBox(height: 2),
@@ -799,7 +803,7 @@ class _DetailItem extends StatelessWidget {
                   value,
                   style: GoogleFonts.inter(
                       fontSize: 13,
-                      color: AppTheme.navyDark,
+                      color: Dash.text,
                       fontWeight: FontWeight.w500),
                   maxLines: fullWidth ? 6 : 1,
                   overflow: TextOverflow.ellipsis,
@@ -822,21 +826,21 @@ class _EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Center(
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icon, size: 52, color: AppTheme.textMute),
+          Icon(icon, size: 52, color: Dash.textMute),
           const SizedBox(height: 16),
           Text(
             title,
             style: GoogleFonts.poppins(
                 fontSize: 20,
                 fontWeight: FontWeight.w800,
-                color: AppTheme.textMute),
+                color: Dash.textMute),
           ),
           const SizedBox(height: 6),
           Text(
             subtitle,
             style: GoogleFonts.inter(
                 fontSize: 13,
-                color: AppTheme.textMute,
+                color: Dash.textMute,
                 fontWeight: FontWeight.w300),
             textAlign: TextAlign.center,
           ),

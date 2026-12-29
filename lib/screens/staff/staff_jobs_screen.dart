@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
+import '../../widgets/booking_extras.dart';
 import '../../models/booking.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/animations.dart';
@@ -590,6 +591,8 @@ class _StaffJobCard extends StatelessWidget {
                   value: data['notes'],
                   multiline: true),
             ],
+
+            BookingExtras(data),
 
             // ── BOOKED AT ──
             if (createdAt != null) ...[

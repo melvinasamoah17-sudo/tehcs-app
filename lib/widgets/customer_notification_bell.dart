@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../services/app_lock.dart';
 import '../services/customer_notices.dart';
 import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 
 /// Bell on the customer home page. Tapping it drops down the notifications;
 /// new ones also drop down by themselves for a few seconds.
@@ -115,8 +116,8 @@ class _CustomerNotificationBellState extends State<CustomerNotificationBell> {
               isLabelVisible: unread > 0,
               label: Text(unread > 9 ? '9+' : '$unread'),
               backgroundColor: AppTheme.red,
-              child: const Icon(Icons.notifications_rounded,
-                  size: 26, color: AppTheme.navyDark),
+              child: Icon(Icons.notifications_rounded,
+                  size: 26, color: Dash.text),
             ),
           );
         },
@@ -129,7 +130,7 @@ class _NoticeIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = notice.isWelcome ? AppTheme.goldDark : AppTheme.blue;
+    final color = notice.isWelcome ? Dash.gold : Dash.blue;
     return CircleAvatar(
       radius: 20,
       backgroundColor: color.withValues(alpha: .12),
@@ -164,7 +165,7 @@ class _Banner extends StatelessWidget {
               child: Semantics(
                 liveRegion: true,
                 child: Material(
-                  color: AppTheme.white,
+                  color: Dash.card,
                   elevation: 8,
                   shadowColor: Colors.black38,
                   borderRadius: BorderRadius.circular(18),
@@ -187,13 +188,13 @@ class _Banner extends StatelessWidget {
                                     style: GoogleFonts.poppins(
                                         fontSize: 14.5,
                                         fontWeight: FontWeight.w700,
-                                        color: AppTheme.navyDark)),
+                                        color: Dash.text)),
                                 Text(notice.body,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: GoogleFonts.inter(
                                         fontSize: 13.5,
-                                        color: AppTheme.textMid)),
+                                        color: Dash.textMid)),
                               ]),
                         ),
                         IconButton(
@@ -232,7 +233,7 @@ class _Panel extends StatelessWidget {
               maxHeight: MediaQuery.sizeOf(context).height * .75,
               maxWidth: 600),
           child: Material(
-            color: AppTheme.white,
+            color: Dash.card,
             borderRadius:
                 const BorderRadius.vertical(bottom: Radius.circular(24)),
             clipBehavior: Clip.antiAlias,
@@ -251,7 +252,7 @@ class _Panel extends StatelessWidget {
                               style: GoogleFonts.poppins(
                                   fontSize: 18,
                                   fontWeight: FontWeight.w700,
-                                  color: AppTheme.navyDark)),
+                                  color: Dash.text)),
                         ),
                         IconButton(
                             tooltip: 'Close',
@@ -265,7 +266,7 @@ class _Panel extends StatelessWidget {
                         child: Text(
                             'Announcements could not be loaded. Please try again later.',
                             style: GoogleFonts.inter(
-                                fontSize: 13, color: AppTheme.red)),
+                                fontSize: 13, color: Dash.red)),
                       ),
                     Flexible(
                       child: all.isEmpty
@@ -273,7 +274,7 @@ class _Panel extends StatelessWidget {
                               padding: const EdgeInsets.all(32),
                               child: Text('No notifications yet.',
                                   style: GoogleFonts.inter(
-                                      fontSize: 15, color: AppTheme.textMid)),
+                                      fontSize: 15, color: Dash.textMid)),
                             )
                           : ListView.separated(
                               shrinkWrap: true,
@@ -306,15 +307,15 @@ class _Panel extends StatelessWidget {
                 style: GoogleFonts.poppins(
                     fontSize: 14.5,
                     fontWeight: unread ? FontWeight.w700 : FontWeight.w600,
-                    color: AppTheme.navyDark)),
+                    color: Dash.text)),
             const SizedBox(height: 2),
             Text(n.body,
                 style: GoogleFonts.inter(
-                    fontSize: 14, height: 1.4, color: AppTheme.textMid)),
+                    fontSize: 14, height: 1.4, color: Dash.textMid)),
             const SizedBox(height: 4),
             Text(_when(n.at),
                 style:
-                    GoogleFonts.inter(fontSize: 12, color: AppTheme.textMid)),
+                    GoogleFonts.inter(fontSize: 12, color: Dash.textMid)),
           ]),
         ),
         if (unread)

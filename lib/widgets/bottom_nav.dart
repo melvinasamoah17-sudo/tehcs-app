@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 
 /// White bottom bar. The active tab is filled and coloured, with a short line
 /// above it.
@@ -44,10 +44,10 @@ class BottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tabs = _tabs;
-    final accent = role == 'staff' ? AppTheme.goldDark : AppTheme.blue;
+    final accent = role == 'staff' ? Dash.gold : Dash.blue;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppTheme.white,
+        color: Dash.bar,
         boxShadow: [
           BoxShadow(
               color: Colors.black.withValues(alpha: .07),
@@ -70,7 +70,7 @@ class BottomNav extends StatelessWidget {
 
   Widget _item(_NavTab tab, int i, Color accent) {
     final active = i == currentIndex;
-    final color = active ? accent : AppTheme.textMid;
+    final color = active ? accent : Dash.textMid;
     return Semantics(
       selected: active,
       button: true,

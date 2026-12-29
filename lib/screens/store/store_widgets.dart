@@ -3,7 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/region_service.dart';
 import '../../services/store_service.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/dash_theme.dart';
 
 /// Product photo, or a basket when there is none or it can't load.
 class StorePhoto extends StatelessWidget {
@@ -17,10 +17,10 @@ class StorePhoto extends StatelessWidget {
     final empty = Container(
       width: size,
       height: size,
-      color: AppTheme.light,
+      color: Dash.light,
       alignment: Alignment.center,
-      child: const Icon(Icons.shopping_basket_outlined,
-          color: AppTheme.textMute, size: 28),
+      child: Icon(Icons.shopping_basket_outlined,
+          color: Dash.textMute, size: 28),
     );
     if (url == null) return empty;
     return Image.network(url!,
@@ -53,7 +53,7 @@ class StorePrice extends StatelessWidget {
         style: GoogleFonts.poppins(
             fontSize: price == null ? fontSize - 2 : fontSize,
             fontWeight: FontWeight.w700,
-            color: price == null ? AppTheme.textMid : AppTheme.navyDark),
+            color: price == null ? Dash.textMid : Dash.text),
         children: [
           if (was != null)
             TextSpan(
@@ -61,7 +61,7 @@ class StorePrice extends StatelessWidget {
               style: GoogleFonts.inter(
                   fontSize: fontSize - 4,
                   fontWeight: FontWeight.w400,
-                  color: AppTheme.textMid,
+                  color: Dash.textMid,
                   decoration: TextDecoration.lineThrough),
             ),
         ],

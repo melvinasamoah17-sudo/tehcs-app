@@ -4,15 +4,32 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'dart:io';
+import '../models/booking.dart';
+import '../services/photo_upload.dart';
 import '../theme/app_theme.dart';
+import '../theme/dash_theme.dart';
 import '../services/region_service.dart';
+import '../widgets/list_photos.dart';
+import '../widgets/place_field.dart';
 import 'delivery/delivery_home_screen.dart';
+import 'map/map_picker_screen.dart';
+
+/// Services where we buy or collect things for the customer, who can send a
+/// photo of the list instead of typing it. Goes by name so that services the
+/// admin adds are covered too.
+bool asksForList(String service, String category) => category == 'Delivery'
+    ? const [Vehicle.motorbike, null].contains(vehicleFor(service))
+    : RegExp(r'shopping|errand|grocer|purchas|buying|prescription|parcel',
+            caseSensitive: false)
+        .hasMatch(service);
 
 class BookingScreen extends StatefulWidget {
   final String service;
   final String icon;
   final String category;
-  const BookingScreen({super.key, required this.service, required this.icon, this.category = ''});
+  final PickPlace pickPlace;
+  const BookingScreen({super.key, required this.service, required this.icon, this.category = '', this.pickPlace = MapPickerScreen.open});
   @override
   State<BookingScreen> createState() => _BookingScreenState();
 }
@@ -33,6 +50,9 @@ class _BookingScreenState extends State<BookingScreen> {
   Vehicle? get _vehicle => _delivery ? vehicleFor(widget.service) : null;
   final _toCtrl = TextEditingController();
   final _detailsCtrl = TextEditingController();
+  PickedPlace? _place, _toPlace;
+  List<File> _photos = [];
+  bool get _list => asksForList(widget.service, widget.category);
   String? _load;
   bool _help = false;
 
@@ -46,6 +66,13 @@ class _BookingScreenState extends State<BookingScreen> {
   static const _ejBiz = 'template_kswcorr';
   static const _ejClt = 'template_zljgoy6';
 
+  ColorScheme _pickerColours(BuildContext context) => ThemeController.isDark
+      ? Theme.of(context).colorScheme
+      : const ColorScheme.light(
+          primary: AppTheme.navy,
+          onPrimary: AppTheme.white,
+          secondary: AppTheme.gold);
+
   Future<void> _pickDate() async {
     final now = DateTime.now();
     final picked = await showDatePicker(
@@ -55,7 +82,7 @@ class _BookingScreenState extends State<BookingScreen> {
       lastDate: now.add(const Duration(days: 365)),
       builder: (ctx, child) => Theme(
         data: Theme.of(ctx).copyWith(
-          colorScheme: ColorScheme.light(primary: AppTheme.navy, onPrimary: AppTheme.white, secondary: AppTheme.gold),
+          colorScheme: _pickerColours(ctx),
         ),
         child: child!,
       ),
@@ -71,7 +98,7 @@ class _BookingScreenState extends State<BookingScreen> {
       initialTime: TimeOfDay.now(),
       builder: (ctx, child) => Theme(
         data: Theme.of(ctx).copyWith(
-          colorScheme: ColorScheme.light(primary: AppTheme.navy, onPrimary: AppTheme.white),
+          colorScheme: _pickerColours(ctx),
         ),
         child: child!,
       ),
@@ -105,7 +132,14 @@ class _BookingScreenState extends State<BookingScreen> {
         : (email.isNotEmpty ? email.split('@').first : 'Client');
     final date     = _dateCtrl.text;
     final time     = _timeCtrl.text.isEmpty ? 'Flexible' : _timeCtrl.text;
-    final address  = _delivery ? journeyText(_addrCtrl.text, _toCtrl.text) : _addrCtrl.text.trim();
+    final address  = _delivery
+        ? journeyText(PlaceField.text(_addrCtrl.text, _place!), PlaceField.text(_toCtrl.text, _toPlace!))
+        : PlaceField.text(_addrCtrl.text, _place!);
+    final pins     = {
+      'lat': _place!.lat, 'lng': _place!.lng,
+      if (_delivery) ...{'toLat': _toPlace!.lat, 'toLng': _toPlace!.lng},
+    };
+    final maps     = Booking.placesOf(pins).map((p) => '${p.$1}: ${p.$2}').join('\n');
     final phone    = _phoneCtrl.text.trim();
     final notes    = deliveryNotes(details: _detailsCtrl.text, load: _load, help: _help, vehicle: _vehicle, notes: _notesCtrl.text);
     final service  = widget.service;
@@ -113,10 +147,27 @@ class _BookingScreenState extends State<BookingScreen> {
     final category = widget.category;
     final ts       = DateTime.now().toString();
 
+    final doc = FirebaseFirestore.instance.collection('bookings').doc();
+    var photoUrls = const <String>[];
+    if (_photos.isNotEmpty) {
+      try {
+        photoUrls = await uploadCustomerPhotos('booking_${doc.id}', _photos);
+      } catch (e) {
+        debugPrint('Photo upload failed: $e');
+        if (mounted) {
+          setState(() {
+            _loading = false;
+            _error = 'Your photos could not be uploaded. Check your internet and try again, or remove the photos.';
+          });
+        }
+        return;
+      }
+    }
+
     try {
       debugPrint('Attempting to save booking to Firestore...');
       // 1. Save to Firestore
-      await FirebaseFirestore.instance.collection('bookings').add({
+      await doc.set({
         'uid':         user.uid,
         'clientName':  name,
         'clientEmail': email,
@@ -128,6 +179,8 @@ class _BookingScreenState extends State<BookingScreen> {
         'time':        time,
         'address':     address,
         'notes':       notes,
+        ...pins,
+        if (photoUrls.isNotEmpty) 'photoUrls': photoUrls,
         'status':      'pending',
         'createdAt':   FieldValue.serverTimestamp(),
       });
@@ -143,7 +196,7 @@ class _BookingScreenState extends State<BookingScreen> {
           'phone':      phone,
           'country':    'Via TEHCS App',
           'service':    service,
-          'message':    '🔖 NEW APP BOOKING\nService: $service\nDate: $date\nTime: $time\nAddress: $address\nPhone: $phone\nNotes: ${notes.isEmpty ? "None" : notes}',
+          'message':    '🔖 NEW APP BOOKING\nService: $service\nDate: $date\nTime: $time\nAddress: $address\n$maps\nPhone: $phone\nNotes: ${notes.isEmpty ? "None" : notes}${photoUrls.isEmpty ? "" : "\nPhotos of the list: ${photoUrls.length}, open the booking to see them"}',
           'timestamp':  ts,
           'reply_to':   email,
         });
@@ -186,7 +239,7 @@ class _BookingScreenState extends State<BookingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.offWhite,
+      backgroundColor: Dash.page,
       appBar: AppBar(
         backgroundColor: AppTheme.navyDark,
         leading: IconButton(
@@ -213,7 +266,7 @@ class _BookingScreenState extends State<BookingScreen> {
             padding: const EdgeInsets.all(16),
             margin: const EdgeInsets.only(bottom: 20),
             decoration: BoxDecoration(
-              color: AppTheme.navy,
+              color: Dash.fill,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Row(children: [
@@ -290,23 +343,21 @@ class _BookingScreenState extends State<BookingScreen> {
 
           // Address
           _label(_laundry ? 'Collection Address *' : _delivery ? 'Pickup Location *' : 'Address / Location *'),
-          TextFormField(
-            controller: _addrCtrl,
-            textCapitalization: TextCapitalization.words,
-            decoration: InputDecoration(
-              hintText: switch (_vehicle) {
-                Vehicle.motorbike => 'Shop, restaurant or address',
-                Vehicle.car => 'Where we pick you up',
-                Vehicle.van => 'Address to collect from',
-                null => 'Your home or work address',
-              },
-              prefixIcon: const Icon(Icons.location_on_outlined, size: 20),
-            ),
-            validator: (v) => v == null || v.trim().isEmpty
-                ? (_delivery ? 'Please enter the pickup location' : 'Please enter your address') : null,
+          PlaceField(
+            title: _delivery ? 'Pickup location' : _laundry ? 'Collection address' : 'Your location',
+            missing: _delivery ? 'Please pin the pickup location on the map' : 'Please pin your location on the map',
+            detail: _addrCtrl,
+            detailHint: switch (_vehicle) {
+              Vehicle.motorbike => 'Shop name, building or landmark (optional)',
+              _ => 'House number, floor or landmark (optional)',
+            },
+            value: _place,
+            onChanged: (p) => setState(() => _place = p),
+            pick: widget.pickPlace,
           ),
           const SizedBox(height: 14),
           if (_delivery) ..._deliveryFields(),
+          if (_list && !_delivery) ..._listFields('Your List (optional)'),
 
           // Phone
           _label('Phone / WhatsApp *'),
@@ -348,11 +399,11 @@ class _BookingScreenState extends State<BookingScreen> {
               border: Border.all(color: AppTheme.gold.withOpacity(0.25)),
             ),
             child: Row(children: [
-              const Icon(Icons.info_outline, color: AppTheme.goldDark, size: 18),
+              Icon(Icons.info_outline, color: Dash.gold, size: 18),
               const SizedBox(width: 10),
               Expanded(child: Text(
                 'TEHCS will contact you within 24 hours to agree the price and confirm your booking. You pay our team directly, not in the app.',
-                style: GoogleFonts.nunito(fontSize: 12, color: AppTheme.textMid, fontWeight: FontWeight.w400, height: 1.5),
+                style: GoogleFonts.nunito(fontSize: 12, color: Dash.textMid, fontWeight: FontWeight.w400, height: 1.5),
               )),
             ]),
           ),
@@ -364,7 +415,7 @@ class _BookingScreenState extends State<BookingScreen> {
             child: ElevatedButton(
               onPressed: _loading ? null : _submit,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.navy,
+                backgroundColor: Dash.fill,
                 padding: const EdgeInsets.symmetric(vertical: 15),
                 shape: const StadiumBorder(),
               ),
@@ -380,7 +431,7 @@ class _BookingScreenState extends State<BookingScreen> {
             width: double.infinity,
             child: TextButton(
               onPressed: () => Navigator.pop(context),
-              child: Text('Cancel', style: GoogleFonts.barlowCondensed(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textMute, letterSpacing: 0.5)),
+              child: Text('Cancel', style: GoogleFonts.barlowCondensed(fontSize: 15, fontWeight: FontWeight.w700, color: Dash.textMute, letterSpacing: 0.5)),
             ),
           ),
           const SizedBox(height: 20),
@@ -391,28 +442,27 @@ class _BookingScreenState extends State<BookingScreen> {
 
   List<Widget> _deliveryFields() => [
     _label('Destination *'),
-    TextFormField(
-      controller: _toCtrl,
-      textCapitalization: TextCapitalization.words,
-      decoration: InputDecoration(
-        hintText: _vehicle == Vehicle.car ? 'Where you are going' : 'Where we deliver to',
-        prefixIcon: const Icon(Icons.flag_outlined, size: 20),
-      ),
-      validator: (v) => v == null || v.trim().isEmpty ? 'Please enter the destination' : null,
+    PlaceField(
+      title: 'Destination',
+      missing: 'Please pin the destination on the map',
+      icon: Icons.flag_outlined,
+      detail: _toCtrl,
+      value: _toPlace,
+      onChanged: (p) => setState(() => _toPlace = p),
+      pick: widget.pickPlace,
     ),
     const SizedBox(height: 14),
-    if (_vehicle == Vehicle.motorbike || _vehicle == Vehicle.car) ...[
-      _label(_vehicle == Vehicle.car ? 'Passengers and Luggage (optional)' : 'What Should We Collect? *'),
+    if (_list) ..._listFields(_vehicle == null ? 'What Should We Collect? (optional)' : 'What Should We Collect? *'),
+    if (_vehicle == Vehicle.car) ...[
+      _label('Passengers and Luggage (optional)'),
       TextFormField(
         controller: _detailsCtrl,
         maxLines: null,
         textCapitalization: TextCapitalization.sentences,
-        decoration: InputDecoration(
-          hintText: _vehicle == Vehicle.car ? '2 people, 1 suitcase' : 'Your shopping list, order or parcel',
-          prefixIcon: Icon(_vehicle == Vehicle.car ? Icons.people_outline : Icons.inventory_2_outlined, size: 20),
+        decoration: const InputDecoration(
+          hintText: '2 people, 1 suitcase',
+          prefixIcon: Icon(Icons.people_outline, size: 20),
         ),
-        validator: (v) => _vehicle == Vehicle.motorbike && (v == null || v.trim().isEmpty)
-            ? 'Please tell us what to collect' : null,
       ),
       const SizedBox(height: 14),
     ],
@@ -437,10 +487,36 @@ class _BookingScreenState extends State<BookingScreen> {
         contentPadding: EdgeInsets.zero,
         controlAffinity: ListTileControlAffinity.leading,
         title: Text('I would like help with packing or moving, if available',
-          style: GoogleFonts.nunito(fontSize: 14, color: AppTheme.textMid)),
+          style: GoogleFonts.nunito(fontSize: 14, color: Dash.textMid)),
       ),
       const SizedBox(height: 6),
     ],
+  ];
+
+  /// The list can be typed, photographed or both.
+  List<Widget> _listFields(String label) => [
+    _label(label),
+    TextFormField(
+      controller: _detailsCtrl,
+      maxLines: null,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: const InputDecoration(
+        hintText: 'Type your list, order or parcel here',
+        prefixIcon: Icon(Icons.inventory_2_outlined, size: 20),
+      ),
+      validator: (v) => _vehicle == Vehicle.motorbike && _photos.isEmpty && (v == null || v.trim().isEmpty)
+          ? 'Type your list or add a photo of it' : null,
+    ),
+    const SizedBox(height: 10),
+    Text('Prefer not to type? Send a photo of your list.',
+      style: GoogleFonts.nunito(fontSize: 13, color: Dash.textMid)),
+    const SizedBox(height: 6),
+    ListPhotos(
+      photos: _photos,
+      enabled: !_loading,
+      onChanged: (p) => setState(() => _photos = p),
+    ),
+    const SizedBox(height: 14),
   ];
 
   Widget _buildSuccess() => Center(
@@ -456,18 +532,18 @@ class _BookingScreenState extends State<BookingScreen> {
           ),
           const SizedBox(height: 24),
           Text('Booking Received!',
-            style: GoogleFonts.barlowCondensed(fontSize: 28, fontWeight: FontWeight.w900, color: AppTheme.navy, letterSpacing: 0.5),
+            style: GoogleFonts.barlowCondensed(fontSize: 28, fontWeight: FontWeight.w900, color: Dash.accent, letterSpacing: 0.5),
           ),
           const SizedBox(height: 12),
           Text(
             'Your request for ${widget.service} has been received. TEHCS will contact you within 24 hours to agree the price and confirm.',
             textAlign: TextAlign.center,
-            style: GoogleFonts.nunito(fontSize: 14, color: AppTheme.textMid, fontWeight: FontWeight.w300, height: 1.7),
+            style: GoogleFonts.nunito(fontSize: 14, color: Dash.textMid, fontWeight: FontWeight.w300, height: 1.7),
           ),
           const SizedBox(height: 20),
           Container(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: AppTheme.offWhite, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppTheme.border)),
+            decoration: BoxDecoration(color: Dash.field, borderRadius: BorderRadius.circular(12), border: Border.all(color: Dash.border)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -496,14 +572,14 @@ class _BookingScreenState extends State<BookingScreen> {
     child: Row(children: [
       Text(emoji, style: const TextStyle(fontSize: 16)),
       const SizedBox(width: 10),
-      Text(text, style: GoogleFonts.nunito(fontSize: 13, color: AppTheme.textMid, fontWeight: FontWeight.w400)),
+      Text(text, style: GoogleFonts.nunito(fontSize: 13, color: Dash.textMid, fontWeight: FontWeight.w400)),
     ]),
   );
 
   Widget _label(String text) => Padding(
     padding: const EdgeInsets.only(bottom: 6),
     child: Text(text.toUpperCase(),
-      style: GoogleFonts.barlowCondensed(fontSize: 11, fontWeight: FontWeight.w700, color: AppTheme.textMid, letterSpacing: 1.2),
+      style: GoogleFonts.barlowCondensed(fontSize: 11, fontWeight: FontWeight.w700, color: Dash.textMid, letterSpacing: 1.2),
     ),
   );
 }

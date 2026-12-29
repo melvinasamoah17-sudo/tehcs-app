@@ -533,6 +533,31 @@ class ThemeToggleButton extends StatelessWidget {
   }
 }
 
+/// The same choice as a row with a switch, for menus and settings.
+class NightModeSwitch extends StatelessWidget {
+  const NightModeSwitch({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: ThemeController.changes,
+        builder: (_, __) => Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile(
+            value: ThemeController.isDark,
+            onChanged: (_) => ThemeController.toggle(),
+            activeThumbColor: AppTheme.gold,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            secondary: Icon(Icons.dark_mode_outlined, color: Dash.accent),
+            title: Text('Night mode',
+                style: GoogleFonts.inter(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: Dash.text)),
+          ),
+        ),
+      );
+}
+
 // ══════════════════════════════════════════
 // BOTTOM NAV  (Home · Features · Pages · Search · Settings)
 // ══════════════════════════════════════════
