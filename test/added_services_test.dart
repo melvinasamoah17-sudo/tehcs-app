@@ -4,7 +4,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:tehcs_app/screens/booking_screen.dart';
 import 'package:tehcs_app/screens/cleaning/cleaning_home_screen.dart';
 import 'package:tehcs_app/screens/construction/construction_home_screen.dart';
+import 'package:tehcs_app/screens/delivery/delivery_home_screen.dart';
 import 'package:tehcs_app/screens/homecare/homecare_home_screen.dart';
+import 'package:tehcs_app/screens/laundry/laundry_home_screen.dart';
 import 'package:tehcs_app/screens/services_screen.dart';
 import 'package:tehcs_app/services/added_services.dart';
 
@@ -58,6 +60,8 @@ void main() {
   for (final (page, category) in [
     (const CleaningHomeScreen(), 'Cleaning'),
     (const HomecareHomeScreen(), 'Home Care'),
+    (const LaundryHomeScreen(), 'Laundry'),
+    (const DeliveryHomeScreen(), 'Delivery'),
     (const ConstructionHomeScreen(), 'Construction'),
   ]) {
     testWidgets('$category page shows one added while it is open',

@@ -10,7 +10,7 @@ import 'package:share_plus/share_plus.dart';
 class BookingExport {
   static const _headers = [
     'Booking ID', 'Service', 'Category', 'Client', 'Email', 'Phone',
-    'Date', 'Time', 'Hours', 'Address', 'Notes', 'Pay Method', 'Status',
+    'Date', 'Time', 'Hours', 'Address', 'Notes', 'Pay Method', 'Agreed Price', 'Status',
     'Booked On',
   ];
 
@@ -60,6 +60,7 @@ class BookingExport {
               '${d['address'] ?? ''}',
               '${d['notes'] ?? ''}',
               '${d['payMethod'] ?? ''}',
+              '${d['agreedPrice'] ?? ''}',
               '${d['status'] ?? ''}',
               created != null ? fmt.format(created) : '',
             ];

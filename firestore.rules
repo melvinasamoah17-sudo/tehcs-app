@@ -54,11 +54,15 @@ service cloud.firestore {
     // 4. Bookings
     match /bookings/{docId} {
       allow create: if isStaff() ||
-        (request.auth != null && request.resource.data.uid == request.auth.uid);
+        (request.auth != null && request.resource.data.uid == request.auth.uid &&
+          !('agreedPrice' in request.resource.data));
       allow read: if isStaff() || (request.auth != null && (resource == null || resource.data.uid == request.auth.uid));
-      allow update: if isStaff() || (request.auth != null &&
-        resource.data.uid == request.auth.uid &&
-        request.resource.data.uid == request.auth.uid);
+      // Only the admin sets the price agreed with the customer.
+      allow update: if isAdmin() || (
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['agreedPrice']) &&
+        (isStaff() || (request.auth != null &&
+          resource.data.uid == request.auth.uid &&
+          request.resource.data.uid == request.auth.uid)));
       // Only the admin can delete bookings (after exporting records)
       allow delete: if isAdmin();
     }
@@ -246,6 +250,106 @@ service cloud.firestore {
         && request.resource.data.name is string
         && request.resource.data.name.size() <= 40;
       allow delete: if isAdmin() || (request.auth != null && request.auth.uid == userId);
+    }
+
+    // 11. TEHCS Fashion & Style.
+    // Sellers: anyone signed in may ask to sell; only the admin approves.
+    function approvedSeller() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/fashion_vendors/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/fashion_vendors/$(request.auth.uid)).data.status == 'approved';
+    }
+    match /fashion_vendors/{userId} {
+      function mine() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+      allow read: if isAdmin() || mine();
+      allow create: if mine()
+        && request.resource.data.keys().hasOnly(
+             ['shopName', 'phone', 'about', 'email', 'status', 'createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.shopName is string
+        && request.resource.data.shopName.size() > 0
+        && request.resource.data.shopName.size() <= 60
+        && !request.resource.data.shopName.lower().matches('.*(tehcs|twitch ?empire).*')
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 30
+        && request.resource.data.about is string
+        && request.resource.data.about.size() <= 1000
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || mine();
+    }
+
+    // Products: everyone signed in can look; the admin manages all, approved
+    // sellers manage their own under their own shop name.
+    match /fashion_products/{docId} {
+      function validProduct() {
+        let d = request.resource.data;
+        return d.name is string && d.name.size() > 0 && d.name.size() <= 120
+          && d.description is string && d.description.size() <= 2000
+          && d.category in ["Women's Fashion", "Men's Fashion", "Children's Fashion",
+               'Shoes and Accessories', 'Wigs and Hair Extensions', 'Tailoring and Custom Wear']
+          && (d.priceGhs == null || (d.priceGhs is number && d.priceGhs > 0))
+          && (d.priceGbp == null || (d.priceGbp is number && d.priceGbp > 0))
+          && d.images is list && d.images.size() <= 5
+          && d.variants is list && d.variants.size() >= 1 && d.variants.size() <= 40
+          && d.active is bool;
+      }
+      function forMyShop() {
+        return approvedSeller()
+          && request.resource.data.vendorId == request.auth.uid
+          && request.resource.data.vendorName ==
+               get(/databases/$(database)/documents/fashion_vendors/$(request.auth.uid)).data.shopName;
+      }
+      allow read: if request.auth != null;
+      allow create: if validProduct() && (isAdmin() || forMyShop());
+      allow update: if validProduct() && (isAdmin() ||
+        (resource.data.vendorId == request.auth.uid && forMyShop()));
+      allow delete: if isAdmin() ||
+        (request.auth != null && resource.data.vendorId == request.auth.uid);
+    }
+
+    // Orders: seen only by the customer, the seller of that order and the
+    // admin. The customer can only cancel, and only before it is confirmed.
+    match /fashion_orders/{docId} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(
+             ['ref', 'uid', 'customerName', 'customerEmail', 'phone', 'vendorId',
+              'vendorName', 'currency', 'delivery', 'address', 'payment', 'note',
+              'items', 'itemsTotal', 'paid', 'status', 'history', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'placed'
+        && request.resource.data.paid == false
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.history.size() == 1
+        && request.resource.data.items is list
+        && request.resource.data.items.size() >= 1
+        && request.resource.data.items.size() <= 50
+        && request.resource.data.itemsTotal is number
+        && request.resource.data.itemsTotal > 0
+        && request.resource.data.currency in ['GHS', 'GBP']
+        && request.resource.data.customerName.size() <= 100
+        && request.resource.data.phone.size() <= 30
+        && request.resource.data.address.size() <= 500
+        && request.resource.data.note.size() <= 1000
+        && (request.resource.data.vendorId == '' ||
+            get(/databases/$(database)/documents/fashion_vendors/$(request.resource.data.vendorId)).data.status == 'approved');
+      allow read: if isAdmin() || (request.auth != null && (
+        resource.data.uid == request.auth.uid ||
+        (resource.data.vendorId == request.auth.uid && approvedSeller())));
+      allow update: if isAdmin() || (request.auth != null && (
+        (resource.data.uid == request.auth.uid
+          && resource.data.status == 'placed'
+          && request.resource.data.status == 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'history', 'updatedAt'])) ||
+        (resource.data.vendorId == request.auth.uid && approvedSeller()
+          && request.resource.data.status in
+               ['placed', 'confirmed', 'packed', 'on_the_way', 'ready', 'completed', 'cancelled']
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'history', 'updatedAt', 'paid', 'deliveryFee', 'payInfo']))));
+      allow delete: if isAdmin();
     }
   }
 }

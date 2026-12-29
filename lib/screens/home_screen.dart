@@ -8,7 +8,12 @@ import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../models/booking.dart';
 import 'cleaning/cleaning_home_screen.dart';
+import 'delivery/delivery_home_screen.dart';
 import 'homecare/homecare_home_screen.dart';
+import 'fashion/fashion_home_screen.dart';
+import 'fashion/fashion_orders_screen.dart';
+import 'fashion/fashion_widgets.dart';
+import 'laundry/laundry_home_screen.dart';
 import 'construction/construction_home_screen.dart';
 import 'construction/quote_sheet.dart';
 import 'booking_screen.dart';
@@ -22,6 +27,7 @@ import '../services/added_services.dart';
 import '../services/contact_helper.dart';
 import '../services/customer_notices.dart';
 import '../services/region_service.dart';
+import '../services/fashion_service.dart';
 import '../services/store_service.dart';
 import '../widgets/customer_notification_bell.dart';
 import '../widgets/region_picker.dart';
@@ -29,20 +35,26 @@ import '../widgets/review_sheet.dart';
 
 IconData _divisionIcon(String id) => switch (id) {
       'cleaning' => Icons.cleaning_services,
+      'laundry' => Icons.local_laundry_service,
+      'delivery' => Icons.local_shipping,
       'homecare' => Icons.favorite,
       'medical' => Icons.medical_services,
       'nonmedical' => Icons.volunteer_activism,
       'construction' => Icons.construction,
+      'fashion' => Icons.checkroom_rounded,
       'store' => Icons.storefront_rounded,
       _ => Icons.star,
     };
 
 String _divisionCategory(String id) => switch (id) {
       'cleaning' => 'Cleaning',
+      'laundry' => 'Laundry',
+      'delivery' => 'Delivery',
       'homecare' => 'Home Care',
       'medical' => 'Medical',
       'nonmedical' => 'Non-Medical',
       'construction' => 'Construction',
+      'fashion' => 'Fashion',
       'store' => 'Store',
       _ => '',
     };
@@ -97,6 +109,28 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
     },
     {
+      'id': 'laundry',
+      'photo': 'assets/images/laundry.jpg',
+      'crop': Alignment.topCenter,
+      'emoji': '🧺',
+      'title': 'Twitch Empire Laundry',
+      'subtitle': 'Washing · Ironing · Bedding · Collected and delivered',
+      'color': const Color(0xFF7A3508),
+      'accent': kLaundryColor,
+      'services': [for (final s in laundryServices) s['name']!],
+    },
+    {
+      'id': 'delivery',
+      'photo': 'assets/images/delivery_rider.jpg',
+      'crop': Alignment.topCenter,
+      'emoji': '🚚',
+      'title': 'Delivery & Mobility',
+      'subtitle': 'Motorbike delivery · Car and taxi · Van hire and moving',
+      'color': const Color(0xFF0B3B5C),
+      'accent': kDeliveryColor,
+      'services': [for (final s in deliveryServices) s['name']!],
+    },
+    {
       'id': 'homecare',
       'photo': 'assets/images/ad_3.jpg',
       'crop': const Alignment(0, -.65),
@@ -139,13 +173,12 @@ class _HomeScreenState extends State<HomeScreen> {
       'crop': const Alignment(0, -.5),
       'emoji': '🤝',
       'title': 'Non-Medical Services',
-      'subtitle': 'Childcare · Errands · Delivery · Events · Moving',
+      'subtitle': 'Childcare · Errands · Events · Moving',
       'color': const Color(0xFF3B2A6B),
       'accent': const Color(0xFF6C4BB5),
       'services': [
         'Childcare & Family Support',
         'Shopping & Errands',
-        'Delivery & Transport',
         'Retail & Business Staffing',
         'Hospitality & Events',
         'Home & Lifestyle',
@@ -169,6 +202,17 @@ class _HomeScreenState extends State<HomeScreen> {
         'Carpentry',
         'Landscaping'
       ],
+    },
+    {
+      'id': 'fashion',
+      'photo': 'assets/images/fashion.jpg',
+      'crop': Alignment.center,
+      'emoji': '👗',
+      'title': 'TEHCS Fashion & Style',
+      'subtitle': 'Clothes · Shoes · Wigs · Custom wear',
+      'color': const Color(0xFF500724),
+      'accent': kFashionColor,
+      'services': <String>[], // a shop: nothing to book
     },
     {
       'id': 'store',
@@ -215,6 +259,12 @@ class _HomeScreenState extends State<HomeScreen> {
       case 'cleaning':
         screen = const CleaningHomeScreen();
         break;
+      case 'laundry':
+        screen = const LaundryHomeScreen();
+        break;
+      case 'delivery':
+        screen = const DeliveryHomeScreen();
+        break;
       case 'homecare':
         screen = const HomecareHomeScreen();
         break;
@@ -229,6 +279,9 @@ class _HomeScreenState extends State<HomeScreen> {
         screen = const ServicesScreen(
             initialCategory: 'Non-Medical', showBack: true);
         break;
+      case 'fashion':
+        openFashion(context);
+        return;
       case 'store':
         openStore(context);
         return;
@@ -464,6 +517,15 @@ class _HomeScreenState extends State<HomeScreen> {
               () => MainScreen.openChat(context)),
           item(Icons.request_quote_outlined, 'Request a quote',
               () => showQuoteSheet(context)),
+          item(Icons.checkroom_rounded, 'Fashion & Style',
+              () => openFashion(context)),
+          item(
+              Icons.receipt_long_outlined,
+              'My fashion orders',
+              () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const FashionOrdersScreen()))),
           item(Icons.storefront_outlined, 'Store', () => openStore(context)),
           item(Icons.sports_esports_outlined, 'Games', _openGames),
           item(Icons.phone_outlined, 'Call our offices',
@@ -562,7 +624,9 @@ class _HomeScreenState extends State<HomeScreen> {
           title: _divisionCategory(d['id'] as String),
           caption: d['id'] == 'store'
               ? _storeCaption
-              : '${ServicesScreen.countFor(_divisionCategory(d['id'] as String))} services',
+              : d['id'] == 'fashion'
+                  ? 'Shop the look'
+                  : '${ServicesScreen.countFor(_divisionCategory(d['id'] as String))} services',
           onTap: () => _openDivision(d),
         ),
     ];
@@ -575,7 +639,8 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (var i = row; i < row + 3; i++) ...[
+                  // A last row that isn't full shares the whole width.
+                  for (var i = row; i < row + 3 && i < tiles.length; i++) ...[
                     if (i > row) const SizedBox(width: 10),
                     Expanded(child: tiles[i]),
                   ],
@@ -935,7 +1000,18 @@ class _HomeScreenState extends State<HomeScreen> {
         .where((p) => '${p.name} ${p.category} store'.toLowerCase().contains(q))
         .take(20)
         .toList();
-    final found = allServices.length + products.length;
+    final region = RegionService.current;
+    final fashion = [
+      for (final c in fashionCategories)
+        if ('$c fashion & style'.toLowerCase().contains(q))
+          (name: c, open: () => openFashion(context, category: c)),
+      for (final p in (FashionService.instance.products.value ?? [])
+          .where((p) =>
+              p.soldIn(region) && p.name.toLowerCase().contains(q))
+          .take(20))
+        (name: p.name, open: () => openFashion(context, search: p.name)),
+    ];
+    final found = allServices.length + products.length + fashion.length;
 
     if (found == 0) {
       return Padding(
@@ -980,6 +1056,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     ));
               },
             )),
+        for (final f in fashion)
+          _SearchResultTile(
+              name: f.name,
+              icon: Icons.checkroom_rounded,
+              color: kFashionColor,
+              onTap: f.open),
         ...products.map((p) => _SearchResultTile(
               name: p.name,
               icon: Icons.storefront_rounded,
@@ -1373,10 +1455,15 @@ class _AdCarouselState extends State<_AdCarousel> {
   static const _slides = [
     _Slide('assets/images/ad_5.jpg', 'cleaning',
         headline: 'Homes, offices\nand windows', alignment: Alignment(0, -.75)),
+    _Slide('assets/images/laundry.jpg', 'laundry'),
+    _Slide('assets/images/delivery.jpg', 'delivery'),
+    _Slide('assets/images/delivery_moving.jpg', 'delivery'),
+    _Slide('assets/images/fashion.jpg', 'fashion',
+        headline: 'TEHCS Fashion\n& Style', alignment: Alignment.center),
     _Slide('assets/images/ad_3.jpg', 'homecare',
         headline: 'Personal and\nsenior care', alignment: Alignment(0, -.65)),
     _Slide('assets/images/ad_2.jpg', 'nonmedical',
-        headline: 'Shopping, errands\nand delivery',
+        headline: 'Shopping, errands\nand childcare',
         alignment: Alignment(0, -.5)),
     _Slide('assets/images/ad_4.jpg', 'construction',
         headline: 'Building and\nrenovation', alignment: Alignment(0, -.4)),

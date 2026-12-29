@@ -1,5 +1,5 @@
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
@@ -175,6 +175,73 @@ exports.onAdminNotification = onDocumentCreated(
     if (!n || !n.forAdmin) return;
     const tokens = await tokensForEmails([ADMIN_EMAIL]);
     await sendPush(tokens, n.title || 'TEHCS update', n.body || '', { type: n.type || '' });
+  },
+);
+
+// ─────────────────────────────────────────────────────────
+// FASHION & STYLE
+// ─────────────────────────────────────────────────────────
+async function tokensForUid(uid) {
+  if (!uid) return [];
+  const snap = await db.collection('device_tokens').doc(uid).get();
+  return (snap.exists && snap.data().tokens) || [];
+}
+
+// A customer orders -> push to the admin and to the seller of that order.
+exports.onFashionOrderCreated = onDocumentCreated(
+  { document: 'fashion_orders/{id}', region: FIRESTORE_REGION },
+  async (event) => {
+    const o = event.data && event.data.data();
+    if (!o) return;
+    const tokens = new Set([
+      ...await tokensForEmails([ADMIN_EMAIL]),
+      ...await tokensForUid(o.vendorId),
+    ]);
+    await sendPush([...tokens], 'New fashion order',
+      `${o.customerName || 'A customer'} \u2022 order ${o.ref || ''}`,
+      { type: 'fashion_order', orderId: event.params.id });
+  },
+);
+
+// An order moves on -> push to the customer.
+exports.onFashionOrderUpdated = onDocumentUpdated(
+  { document: 'fashion_orders/{id}', region: FIRESTORE_REGION },
+  async (event) => {
+    const before = event.data.before.data();
+    const o = event.data.after.data();
+    if (before.status === o.status) return;
+    const text = {
+      confirmed: 'is confirmed. Open My fashion orders to see the total and how to pay.',
+      packed: 'is packed.',
+      on_the_way: 'is on the way to you.',
+      ready: 'is ready to collect.',
+      completed: 'is complete. Thank you!',
+      cancelled: 'was cancelled.',
+    }[o.status];
+    if (!text) return;
+    await sendPush(await tokensForUid(o.uid), 'TEHCS Fashion & Style',
+      `Your order ${o.ref || ''} ${text}`,
+      { type: 'fashion_order_update', orderId: event.params.id });
+  },
+);
+
+// Someone asks to sell -> push to the admin. Their answer -> push to them.
+exports.onFashionSellerRequest = onDocumentCreated(
+  { document: 'fashion_vendors/{uid}', region: FIRESTORE_REGION },
+  async (event) => {
+    const v = event.data && event.data.data();
+    if (!v) return;
+    await sendPush(await tokensForEmails([ADMIN_EMAIL]), 'New fashion seller request',
+      v.shopName || '', { type: 'fashion_seller' });
+  },
+);
+exports.onFashionSellerUpdated = onDocumentUpdated(
+  { document: 'fashion_vendors/{uid}', region: FIRESTORE_REGION },
+  async (event) => {
+    if (event.data.before.data().status === event.data.after.data().status) return;
+    if (event.data.after.data().status !== 'approved') return;
+    await sendPush(await tokensForUid(event.params.uid), 'Your shop is approved',
+      'Open Fashion & Style, then Sell with us, to add your products.', { type: 'fashion_seller' });
   },
 );
 

@@ -48,6 +48,8 @@ class AddedService {
 class AddedServices {
   static const categories = [
     'Cleaning',
+    'Laundry',
+    'Delivery',
     'Home Care',
     'Medical',
     'Non-Medical',

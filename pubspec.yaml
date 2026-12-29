@@ -45,6 +45,7 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^5.0.0
   flutter_launcher_icons: ^0.14.3
+  fake_cloud_firestore: ^4.4.0
 
 flutter:
   uses-material-design: true
@@ -58,6 +59,13 @@ flutter:
     - assets/images/ad_6.jpg
     - assets/images/ad_7.jpg
     - assets/images/ad_8.jpg
+    - assets/images/laundry.jpg
+    - assets/images/fashion.jpg
+    - assets/images/delivery_rider.jpg
+    - assets/images/delivery_handover.jpg
+    - assets/images/delivery.jpg
+    - assets/images/delivery_driver.jpg
+    - assets/images/delivery_moving.jpg
 
 flutter_launcher_icons:
   android: launcher_icon

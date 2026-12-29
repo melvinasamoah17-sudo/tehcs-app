@@ -3,6 +3,9 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/added_services.dart';
 import '../theme/app_theme.dart';
 import 'booking_screen.dart';
+import 'delivery/delivery_home_screen.dart';
+import 'fashion/fashion_home_screen.dart';
+import 'laundry/laundry_home_screen.dart';
 import 'store/store_screen.dart';
 import '../widgets/animations.dart';
 
@@ -44,14 +47,17 @@ class _ServicesScreenState extends State<ServicesScreen>
   static const _categories = [
     'All',
     'Cleaning',
+    'Laundry',
+    'Delivery',
     'Home Care',
     'Medical',
     'Non-Medical',
     'Construction',
+    'Fashion',
     'Store'
   ];
 
-  static const _services = [
+  static final _services = <_Service>[
     // ── CLEANING ──
     _Service(
         name: 'Domestic Cleaning',
@@ -126,13 +132,19 @@ class _ServicesScreenState extends State<ServicesScreen>
         desc:
             'Scheduled cleaning services for homes, offices, businesses and other premises.',
         duration: 'Contract'),
-    _Service(
-        name: 'Laundry & Ironing',
-        icon: '👕',
-        cat: 'Cleaning',
-        desc:
-            'Washing, drying, folding and ironing clothes, towels and bedding.',
-        duration: '2–4 hrs'),
+
+    // ── LAUNDRY, DELIVERY ──
+    for (final (cat, list) in [
+      ('Laundry', laundryServices),
+      ('Delivery', deliveryServices)
+    ])
+      for (final s in list)
+        _Service(
+            name: s['name']!,
+            icon: s['icon']!,
+            cat: cat,
+            desc: s['desc']!,
+            duration: s['duration']!),
 
     // ── HOME CARE ──
     _Service(
@@ -408,33 +420,6 @@ class _ServicesScreenState extends State<ServicesScreen>
       ],
     ),
     _NMCategory(
-      name: 'Delivery & Transport',
-      emoji: '🚗',
-      color: Color(0xFF0077B6),
-      description: 'Local and business deliveries, driver assistance.',
-      subs: [
-        _NMSub(
-            'Local Delivery',
-            '🏘️',
-            'Delivering food, groceries, documents and packages locally.',
-            'Same day'),
-        _NMSub(
-            'Business Delivery',
-            '🏪',
-            'Scheduled deliveries for shops and small businesses.',
-            'Scheduled'),
-        _NMSub(
-            'Collection & Delivery',
-            '🔄',
-            'Collecting items from one location and delivering to another.',
-            'Flexible'),
-        _NMSub('Driver/Delivery Assistant', '🧑‍✈️',
-            'Personnel to assist businesses with deliveries.', 'Flexible'),
-        _NMSub('Personal Errand Driver', '🗺️',
-            'Transportation for approved everyday errands.', 'Flexible'),
-      ],
-    ),
-    _NMCategory(
       name: 'Retail & Business Staffing',
       emoji: '🏪',
       color: Color(0xFFD4541A),
@@ -473,6 +458,8 @@ class _ServicesScreenState extends State<ServicesScreen>
             '🗂️',
             'Supporting individuals or businesses with organisational tasks.',
             'Flexible'),
+        _NMSub('Driver/Delivery Assistant', '🧑‍✈️',
+            'Personnel to assist businesses with deliveries.', 'Flexible'),
       ],
     ),
     _NMCategory(
@@ -592,14 +579,14 @@ class _ServicesScreenState extends State<ServicesScreen>
   }
 
   // Groups each flat category into slider cards, reusing the service data above.
-  static const _groupSpecs = <String, List<List<Object>>>{
+  static final _groupSpecs = <String, List<List<Object>>>{
     'Cleaning': [
       [
         'Home Cleaning',
         '🏠',
         0xFF2980B9,
         'Everyday and one-off cleaning for homes and flats.',
-        'Domestic Cleaning|Deep Cleaning|End-of-Tenancy Cleaning|Move-In / Move-Out Cleaning|Laundry & Ironing'
+        'Domestic Cleaning|Deep Cleaning|End-of-Tenancy Cleaning|Move-In / Move-Out Cleaning'
       ],
       [
         'Commercial & Hospitality',
@@ -614,6 +601,52 @@ class _ServicesScreenState extends State<ServicesScreen>
         0xFF5B4FCF,
         'Post-build, event and scheduled contract cleaning.',
         'After-Builders Cleaning|Event Cleaning|Regular Contract Cleaning'
+      ],
+    ],
+    'Laundry': [
+      [
+        'Everyday Clothes',
+        '👕',
+        0xFFC2570C,
+        'Collected, washed, dried, ironed and brought back to you.',
+        'Wash & Dry|Wash, Dry & Iron|Ironing Services'
+      ],
+      [
+        'Bedding & Household',
+        '🛏️',
+        0xFF00838F,
+        'Duvets, sheets, blankets, curtains and household fabrics.',
+        'Bedding & Duvet Cleaning|Curtains & Household Laundry'
+      ],
+      [
+        'Express & Business',
+        '⚡',
+        0xFF5B4FCF,
+        'Priority laundry, and regular laundry for businesses.',
+        'Express Laundry|Business Laundry'
+      ],
+    ],
+    'Delivery': [
+      [
+        'Motorbike Delivery',
+        '🏍️',
+        0xFF0369A1,
+        'Shopping, food, parcels and documents, collected and delivered.',
+        motorbikeServices.map((s) => s['name']).join('|')
+      ],
+      [
+        'Car & Taxi',
+        '🚕',
+        0xFF1B2B5E,
+        'Comfortable rides, airport transfers and business journeys.',
+        carServices.map((s) => s['name']).join('|')
+      ],
+      [
+        'Van Hire & Moving',
+        '🚚',
+        0xFF0F766E,
+        'House and office moves, furniture and large items.',
+        vanServices.map((s) => s['name']).join('|')
       ],
     ],
     'Home Care': [
@@ -771,6 +804,8 @@ class _ServicesScreenState extends State<ServicesScreen>
 
   Color _catColor(String cat) => switch (cat) {
         'Cleaning' => const Color(0xFF2980B9),
+        'Laundry' => kLaundryColor,
+        'Delivery' => kDeliveryColor,
         'Medical' => const Color(0xFF0B4F9C),
         'Home Care' => AppTheme.red,
         'Construction' => const Color(0xFF27AE60),
@@ -779,6 +814,8 @@ class _ServicesScreenState extends State<ServicesScreen>
 
   IconData _catIcon(String cat) => switch (cat) {
         'Cleaning' => Icons.cleaning_services,
+        'Laundry' => Icons.local_laundry_service,
+        'Delivery' => Icons.local_shipping,
         'Medical' => Icons.medical_services,
         'Home Care' => Icons.favorite,
         'Construction' => Icons.construction,
@@ -797,7 +834,6 @@ class _ServicesScreenState extends State<ServicesScreen>
         'After-Builders Cleaning' => Icons.construction_outlined,
         'Event Cleaning' => Icons.celebration_outlined,
         'Regular Contract Cleaning' => Icons.assignment_outlined,
-        'Laundry & Ironing' => Icons.local_laundry_service_outlined,
         'Personal Care' => Icons.favorite,
         'Senior Care' => Icons.elderly,
         'Companionship' => Icons.people_outline,
@@ -943,6 +979,7 @@ class _ServicesScreenState extends State<ServicesScreen>
         body: TabBarView(
           controller: _tabs,
           children: _categories.map((cat) {
+            if (cat == 'Fashion') return FashionHomeScreen(tabSearch: _query);
             if (cat == 'Store') return StoreScreen(tabSearch: _query);
             // Animated card slider for each service category.
             // While searching, fall back to the flat results list.
@@ -955,6 +992,8 @@ class _ServicesScreenState extends State<ServicesScreen>
             }
             if (_query.isEmpty &&
                 (cat == 'Cleaning' ||
+                    cat == 'Laundry' ||
+                    cat == 'Delivery' ||
                     cat == 'Home Care' ||
                     cat == 'Medical' ||
                     cat == 'Construction')) {
@@ -989,7 +1028,11 @@ class _ServicesScreenState extends State<ServicesScreen>
                   child: PressScale(
                       child: _ServiceCard(
                     service: items[i],
-                    icon: _serviceIcon(items[i].name),
+                    icon: switch (items[i].cat) {
+                      'Laundry' => laundryServiceIcon(items[i].name),
+                      'Delivery' => deliveryServiceIcon(items[i].name),
+                      _ => _serviceIcon(items[i].name),
+                    },
                     catColor: _catColor(items[i].cat),
                     catIcon: _catIcon(items[i].cat),
                     onBook: () => Navigator.push(
@@ -1359,7 +1402,9 @@ class _SubcategoryScreen extends StatelessWidget {
           pinned: true,
           backgroundColor: category.color,
           iconTheme: const IconThemeData(color: Colors.white),
-          expandedHeight: 160,
+          // Grows with the phone's text size so the wording always fits.
+          expandedHeight: 160 *
+              MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0),
           flexibleSpace: FlexibleSpaceBar(
             background: Stack(children: [
               Positioned(
@@ -1382,11 +1427,15 @@ class _SubcategoryScreen extends StatelessWidget {
                           style: const TextStyle(fontSize: 40)),
                       const SizedBox(height: 6),
                       Text(category.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(
                               fontSize: 22,
                               fontWeight: FontWeight.w900,
                               color: Colors.white)),
                       Text(category.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(
                               fontSize: 12,
                               color: Colors.white70,

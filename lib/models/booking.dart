@@ -14,6 +14,9 @@ class Booking {
   final String   notes;
   final String   payMethod;
   final String   status;
+
+  /// The price the admin agreed with the customer, as typed ('GH₵ 80').
+  final String   agreedPrice;
   final String   clientName;
   final String   clientEmail;
   final String   phone;
@@ -32,6 +35,7 @@ class Booking {
     required this.notes,
     required this.payMethod,
     required this.status,
+    this.agreedPrice = '',
     required this.clientName,
     required this.clientEmail,
     this.phone    = '',
@@ -53,12 +57,25 @@ class Booking {
       notes:       d['notes']       as String? ?? '',
       payMethod:   d['payMethod']   as String? ?? '',
       status:      d['status']      as String? ?? 'pending',
+      agreedPrice: priceOf(d),
       clientName:  d['clientName']  as String? ?? '',
       clientEmail: d['clientEmail'] as String? ?? '',
       phone:       d['phone']       as String? ?? '',
       createdAt:  (d['createdAt']   as Timestamp?)?.toDate(),
     );
   }
+
+  static String priceOf(Map<String, dynamic> d) =>
+      '${d['agreedPrice'] ?? ''}'.trim();
+
+  String get priceLabel => priceText(agreedPrice, status);
+
+  /// There is no payment in the app: the admin agrees each price.
+  static String priceText(String price, String status) => price.isNotEmpty
+      ? price
+      : status == 'complete' || status == 'cancelled'
+          ? '–'
+          : 'To be agreed';
 
   Color get statusColor => switch (status) {
     'active'    => const Color(0xFF16a34a),

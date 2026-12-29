@@ -89,7 +89,7 @@ void main() {
   });
 
   test('category counts come from the real service lists', () {
-    expect(ServicesScreen.countFor('Cleaning'), 12);
+    expect(ServicesScreen.countFor('Cleaning'), 11);
     expect(ServicesScreen.countFor('Non-Medical'), greaterThan(20));
   });
 }

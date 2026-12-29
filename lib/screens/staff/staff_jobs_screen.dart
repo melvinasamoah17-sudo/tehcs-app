@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
+import '../../models/booking.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/animations.dart';
 import '../../services/admin_notify.dart';
@@ -457,14 +458,14 @@ class _StaffJobCard extends StatelessWidget {
             Row(children: [
               Expanded(child: _Row(icon: Icons.schedule_outlined, label: 'Duration',
                 value: '${data['hours'] ?? 0}h')),
-              Expanded(child: _Row(icon: Icons.payment_outlined, label: 'Payment',
-                value: _payLabel(data['payMethod']))),
+              Expanded(child: _Row(icon: Icons.sell_outlined, label: 'Price',
+                value: Booking.priceText(Booking.priceOf(data), '${data['status']}'))),
             ]),
 
             // ── ADDRESS ──
             if ((data['address'] ?? '').toString().isNotEmpty) ...[
               const SizedBox(height: 8),
-              _Row(icon: Icons.location_on_outlined, label: 'Address', value: data['address']),
+              _Row(icon: Icons.location_on_outlined, label: 'Address', value: data['address'], multiline: true),
             ],
 
             // ── NOTES ──
@@ -693,15 +694,6 @@ class _StaffJobCard extends StatelessWidget {
     final uri = Uri.parse('https://wa.me/$phone?text=$msg');
     if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
-
-  String _payLabel(dynamic m) => switch (m?.toString() ?? '') {
-    'pay_later'  => 'Invoice',
-    'bank'       => 'Bank Transfer',
-    'card'       => 'Card',
-    'apple_pay'  => 'Apple Pay',
-    'google_pay' => 'Google Pay',
-    _ => 'TBD',
-  };
 
   PopupMenuItem<String> _item(String val, IconData icon, String label, {Color? color}) =>
     PopupMenuItem(value: val,

@@ -110,7 +110,7 @@ class CleaningHomeScreen extends StatelessWidget {
     final items = [
       {'icon': Icons.verified_user_outlined, 'text': 'Fully vetted & insured staff'},
       {'icon': Icons.schedule, 'text': 'Flexible scheduling'},
-      {'icon': Icons.credit_card, 'text': 'Easy online payment'},
+      {'icon': Icons.handshake_outlined, 'text': 'Price agreed with you first'},
       {'icon': Icons.star, 'text': 'Satisfaction guaranteed'},
     ];
     return Container(

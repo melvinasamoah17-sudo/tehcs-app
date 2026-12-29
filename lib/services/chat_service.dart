@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 
+import 'fashion_service.dart';
+
 /// Deleting chat messages and whole conversations ("delete for everyone").
 ///
 /// Messages live in `chats/{id}` with `uid` = the customer whose thread it is.
@@ -82,6 +84,12 @@ class ChatService {
       } catch (e) {
         debugPrint('$col cleanup: $e');
       }
+    }
+    // Their fashion shop, if they were selling.
+    try {
+      await FashionService.instance.deleteShop(uid);
+    } catch (e) {
+      debugPrint('Fashion shop cleanup: $e');
     }
     await _db.collection('game_scores').doc(uid).delete().catchError((_) {});
     for (final game in ['dust', 'quiz']) {

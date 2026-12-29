@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import '../theme/app_theme.dart';
 import '../services/region_service.dart';
+import 'delivery/delivery_home_screen.dart';
 
 class BookingScreen extends StatefulWidget {
   final String service;
@@ -23,6 +24,17 @@ class _BookingScreenState extends State<BookingScreen> {
   final _addrCtrl  = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+
+  // Laundry is collected, so the form asks about the collection.
+  bool get _laundry => widget.category == 'Laundry';
+
+  // A delivery or journey has two ends, and depends on the vehicle.
+  bool get _delivery => widget.category == 'Delivery';
+  Vehicle? get _vehicle => _delivery ? vehicleFor(widget.service) : null;
+  final _toCtrl = TextEditingController();
+  final _detailsCtrl = TextEditingController();
+  String? _load;
+  bool _help = false;
 
   bool _loading  = false;
   bool _success  = false;
@@ -93,9 +105,9 @@ class _BookingScreenState extends State<BookingScreen> {
         : (email.isNotEmpty ? email.split('@').first : 'Client');
     final date     = _dateCtrl.text;
     final time     = _timeCtrl.text.isEmpty ? 'Flexible' : _timeCtrl.text;
-    final address  = _addrCtrl.text.trim();
+    final address  = _delivery ? journeyText(_addrCtrl.text, _toCtrl.text) : _addrCtrl.text.trim();
     final phone    = _phoneCtrl.text.trim();
-    final notes    = _notesCtrl.text.trim();
+    final notes    = deliveryNotes(details: _detailsCtrl.text, load: _load, help: _help, vehicle: _vehicle, notes: _notesCtrl.text);
     final service  = widget.service;
     final icon     = widget.icon;
     final category = widget.category;
@@ -142,7 +154,7 @@ class _BookingScreenState extends State<BookingScreen> {
           'from_email': email,
           'phone':      phone,
           'service':    service,
-          'message':    'Your booking for "$service" on $date${time != "Flexible" ? " at $time" : ""} has been received. We will contact you on $phone within 24 hours.\n\nAddress: $address',
+          'message':    'Your booking for "$service" on $date${time != "Flexible" ? " at $time" : ""} has been received. We will contact you on $phone within 24 hours to agree the price and confirm.\n\nAddress: $address',
           'timestamp':  ts,
           'reply_to':   'twitchempireinfo@gmail.com',
         });
@@ -165,6 +177,7 @@ class _BookingScreenState extends State<BookingScreen> {
 
   @override
   void dispose() {
+    _toCtrl.dispose(); _detailsCtrl.dispose();
     _dateCtrl.dispose(); _timeCtrl.dispose(); _addrCtrl.dispose();
     _phoneCtrl.dispose(); _notesCtrl.dispose();
     super.dispose();
@@ -235,7 +248,7 @@ class _BookingScreenState extends State<BookingScreen> {
           ],
 
           // Date
-          _label('Preferred Date *'),
+          _label(_laundry ? 'Collection Date *' : _delivery ? 'Pickup Date *' : 'Preferred Date *'),
           GestureDetector(
             onTap: _pickDate,
             child: AbsorbPointer(
@@ -253,34 +266,47 @@ class _BookingScreenState extends State<BookingScreen> {
           const SizedBox(height: 14),
 
           // Time
-          _label('Preferred Time (optional)'),
+          _label(_laundry
+              ? 'Collection Time (optional)'
+              : _delivery
+                  ? (_vehicle == Vehicle.car ? 'Pickup Time *' : 'Pickup Time (optional)')
+                  : 'Preferred Time (optional)'),
           GestureDetector(
             onTap: _pickTime,
             child: AbsorbPointer(
               child: TextFormField(
                 controller: _timeCtrl,
-                decoration: const InputDecoration(
-                  hintText: 'Tap to select time (optional)',
-                  prefixIcon: Icon(Icons.access_time_outlined, size: 20),
-                  suffixIcon: Icon(Icons.arrow_drop_down, size: 22),
+                decoration: InputDecoration(
+                  hintText: _vehicle == Vehicle.car ? 'Tap to select time' : 'Tap to select time (optional)',
+                  prefixIcon: const Icon(Icons.access_time_outlined, size: 20),
+                  suffixIcon: const Icon(Icons.arrow_drop_down, size: 22),
                 ),
+                validator: (v) => _vehicle == Vehicle.car && (v == null || v.isEmpty)
+                    ? 'Please select a pickup time' : null,
               ),
             ),
           ),
           const SizedBox(height: 14),
 
           // Address
-          _label('Address / Location *'),
+          _label(_laundry ? 'Collection Address *' : _delivery ? 'Pickup Location *' : 'Address / Location *'),
           TextFormField(
             controller: _addrCtrl,
             textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              hintText: 'Your home or work address',
-              prefixIcon: Icon(Icons.location_on_outlined, size: 20),
+            decoration: InputDecoration(
+              hintText: switch (_vehicle) {
+                Vehicle.motorbike => 'Shop, restaurant or address',
+                Vehicle.car => 'Where we pick you up',
+                Vehicle.van => 'Address to collect from',
+                null => 'Your home or work address',
+              },
+              prefixIcon: const Icon(Icons.location_on_outlined, size: 20),
             ),
-            validator: (v) => v == null || v.trim().isEmpty ? 'Please enter your address' : null,
+            validator: (v) => v == null || v.trim().isEmpty
+                ? (_delivery ? 'Please enter the pickup location' : 'Please enter your address') : null,
           ),
           const SizedBox(height: 14),
+          if (_delivery) ..._deliveryFields(),
 
           // Phone
           _label('Phone / WhatsApp *'),
@@ -301,9 +327,11 @@ class _BookingScreenState extends State<BookingScreen> {
             controller: _notesCtrl,
             maxLines: 3,
             textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              hintText: 'Any specific details about your needs...',
-              prefixIcon: Padding(
+            decoration: InputDecoration(
+              hintText: _laundry
+                  ? 'How many bags, stains to treat, when you need it back...'
+                  : 'Any specific details about your needs...',
+              prefixIcon: const Padding(
                 padding: EdgeInsets.only(bottom: 44),
                 child: Icon(Icons.notes_outlined, size: 20),
               ),
@@ -323,7 +351,7 @@ class _BookingScreenState extends State<BookingScreen> {
               const Icon(Icons.info_outline, color: AppTheme.goldDark, size: 18),
               const SizedBox(width: 10),
               Expanded(child: Text(
-                'TEHCS will contact you within 24 hours to confirm your booking.',
+                'TEHCS will contact you within 24 hours to agree the price and confirm your booking. You pay our team directly, not in the app.',
                 style: GoogleFonts.nunito(fontSize: 12, color: AppTheme.textMid, fontWeight: FontWeight.w400, height: 1.5),
               )),
             ]),
@@ -342,7 +370,7 @@ class _BookingScreenState extends State<BookingScreen> {
               ),
               child: _loading
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
-                  : Text('Confirm Booking',
+                  : Text('Send Booking',
                 style: GoogleFonts.barlowCondensed(fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: 1, color: Colors.white),
               ),
             ),
@@ -361,6 +389,60 @@ class _BookingScreenState extends State<BookingScreen> {
     ),
   );
 
+  List<Widget> _deliveryFields() => [
+    _label('Destination *'),
+    TextFormField(
+      controller: _toCtrl,
+      textCapitalization: TextCapitalization.words,
+      decoration: InputDecoration(
+        hintText: _vehicle == Vehicle.car ? 'Where you are going' : 'Where we deliver to',
+        prefixIcon: const Icon(Icons.flag_outlined, size: 20),
+      ),
+      validator: (v) => v == null || v.trim().isEmpty ? 'Please enter the destination' : null,
+    ),
+    const SizedBox(height: 14),
+    if (_vehicle == Vehicle.motorbike || _vehicle == Vehicle.car) ...[
+      _label(_vehicle == Vehicle.car ? 'Passengers and Luggage (optional)' : 'What Should We Collect? *'),
+      TextFormField(
+        controller: _detailsCtrl,
+        maxLines: null,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          hintText: _vehicle == Vehicle.car ? '2 people, 1 suitcase' : 'Your shopping list, order or parcel',
+          prefixIcon: Icon(_vehicle == Vehicle.car ? Icons.people_outline : Icons.inventory_2_outlined, size: 20),
+        ),
+        validator: (v) => _vehicle == Vehicle.motorbike && (v == null || v.trim().isEmpty)
+            ? 'Please tell us what to collect' : null,
+      ),
+      const SizedBox(height: 14),
+    ],
+    if (_vehicle == Vehicle.van) ...[
+      _label('Size of Load *'),
+      DropdownButtonFormField<String>(
+        initialValue: _load,
+        isExpanded: true,
+        decoration: const InputDecoration(
+          hintText: 'Tap to choose',
+          prefixIcon: Icon(Icons.inventory_2_outlined, size: 20),
+        ),
+        items: [
+          for (final s in loadSizes) DropdownMenuItem(value: s, child: Text(s)),
+        ],
+        onChanged: (v) => setState(() => _load = v),
+        validator: (v) => v == null ? 'Please choose the size of your load' : null,
+      ),
+      CheckboxListTile(
+        value: _help,
+        onChanged: (v) => setState(() => _help = v ?? false),
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        title: Text('I would like help with packing or moving, if available',
+          style: GoogleFonts.nunito(fontSize: 14, color: AppTheme.textMid)),
+      ),
+      const SizedBox(height: 6),
+    ],
+  ];
+
   Widget _buildSuccess() => Center(
     child: Padding(
       padding: const EdgeInsets.all(32),
@@ -373,12 +455,12 @@ class _BookingScreenState extends State<BookingScreen> {
             child: const Center(child: Text('✅', style: TextStyle(fontSize: 40))),
           ),
           const SizedBox(height: 24),
-          Text('Booking Confirmed!',
+          Text('Booking Received!',
             style: GoogleFonts.barlowCondensed(fontSize: 28, fontWeight: FontWeight.w900, color: AppTheme.navy, letterSpacing: 0.5),
           ),
           const SizedBox(height: 12),
           Text(
-            'Your request for ${widget.service} has been received. TEHCS will contact you within 24 hours to confirm.',
+            'Your request for ${widget.service} has been received. TEHCS will contact you within 24 hours to agree the price and confirm.',
             textAlign: TextAlign.center,
             style: GoogleFonts.nunito(fontSize: 14, color: AppTheme.textMid, fontWeight: FontWeight.w300, height: 1.7),
           ),

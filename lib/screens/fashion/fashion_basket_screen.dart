@@ -1,0 +1,415 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+import '../../services/fashion_service.dart';
+import '../../services/region_service.dart';
+import '../../theme/app_theme.dart';
+import 'fashion_orders_screen.dart';
+import 'fashion_widgets.dart';
+
+List<String> fashionPayments(AppRegion r, {required bool delivery}) => [
+      if (!r.isUK) ...['MTN MoMo', 'Telecel Cash', 'AirtelTigo Money'],
+      'Bank transfer',
+      delivery ? 'Cash on delivery' : 'Cash on collection',
+    ];
+
+/// Basket and checkout.
+class FashionBasketScreen extends StatefulWidget {
+  final FashionService service;
+  final FashionBasket basket;
+  const FashionBasketScreen(
+      {super.key, required this.service, required this.basket});
+
+  @override
+  State<FashionBasketScreen> createState() => _FashionBasketScreenState();
+}
+
+class _FashionBasketScreenState extends State<FashionBasketScreen> {
+  final _form = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+  final _address = TextEditingController();
+  final _note = TextEditingController();
+  bool _delivery = true, _sending = false;
+  String? _payment, _message;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+    widget.service.profile().then((p) {
+      if (!mounted) return;
+      for (final (c, key) in [
+        (_name, 'name'),
+        (_phone, 'phone'),
+        (_address, 'address')
+      ]) {
+        if (c.text.isEmpty) c.text = p[key] ?? '';
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_name, _phone, _address, _note]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Today's prices and stock.
+  Future<void> _refresh() async {
+    try {
+      await widget.basket.load();
+      final gone = widget.basket.tidy(await widget.service.load());
+      if (gone > 0 && mounted) {
+        setState(() => _message = gone == 1
+            ? 'One item is no longer sold, so we took it out of your basket.'
+            : '$gone items are no longer sold, so we took them out of your basket.');
+      }
+    } on FashionException catch (e) {
+      if (mounted) setState(() => _message = e.message);
+    }
+  }
+
+  Future<void> _order(List<FashionLine> lines, AppRegion region) async {
+    if (_sending) return;
+    if (!_form.currentState!.validate()) {
+      setState(() => _message = 'Please check the boxes marked in red.');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _sending = true;
+      _message = null;
+    });
+    try {
+      final ids = await widget.service.placeOrders(
+          lines,
+          (
+            name: _name.text.trim(),
+            phone: _phone.text.trim(),
+            delivery: _delivery,
+            address: _address.text.trim(),
+            payment: _payment!,
+            note: _note.text.trim()
+          ),
+          region);
+      widget.basket.remove(lines);
+      if (!mounted) return;
+      Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+              builder: (_) => FashionOrderedScreen(
+                  service: widget.service, orderIds: ids)));
+      return;
+    } on FashionException catch (e) {
+      _message = e.message;
+      _refreshQuietly();
+    } catch (_) {
+      _message = 'Your order could not be sent. Please try again.';
+    }
+    if (mounted) setState(() => _sending = false);
+  }
+
+  void _refreshQuietly() => widget.service.load().ignore();
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge(
+            [widget.basket, widget.service.products, RegionService.notifier]),
+        builder: (context, _) {
+          final products = widget.service.products.value;
+          final lines = widget.basket.lines(products ?? const []);
+          return PopScope(
+            canPop: !_sending,
+            child: Scaffold(
+              backgroundColor: AppTheme.white,
+              appBar: fashionBar('Your basket'),
+              body: lines.isNotEmpty
+                  ? _checkout(lines)
+                  : products == null && _message == null
+                      ? const Center(
+                          child:
+                              CircularProgressIndicator(color: kFashionColor))
+                      : FashionMessage(
+                          Icons.shopping_bag_outlined,
+                          [
+                            if (_message != null) _message!,
+                            'Your basket is empty.'
+                          ].join('\n\n')),
+            ),
+          );
+        },
+      );
+
+  Widget _heading(String text) => Padding(
+        padding: const EdgeInsets.only(top: 24, bottom: 10),
+        child: Text(text,
+            style: GoogleFonts.poppins(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.navyDark)),
+      );
+
+  Widget _field(TextEditingController c, String label,
+          {String? hint,
+          TextInputType? type,
+          int lines = 1,
+          required int max,
+          String? error}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextFormField(
+          controller: c,
+          keyboardType: type,
+          minLines: 1,
+          maxLines: lines,
+          decoration: InputDecoration(
+              labelText: label, hintText: hint, hintMaxLines: 3),
+          validator: (v) {
+            final t = (v ?? '').trim();
+            if (t.isEmpty) return error;
+            return t.length > max ? 'Please make this shorter.' : null;
+          },
+        ),
+      );
+
+  Widget _checkout(List<FashionLine> all) {
+    final region = RegionService.current;
+    final currency = currencyOf(region);
+    // Changing country can leave items without a price there.
+    final lines = all.where((l) => l.product.priceIn(region) != null).toList();
+    final total =
+        lines.fold(0.0, (a, l) => a + l.product.priceIn(region)! * l.qty);
+    final sellers = {for (final l in lines) l.product.vendorId}.length;
+    final tooMany =
+        lines.any((l) => l.variant.qty != null && l.qty > l.variant.qty!);
+    final payments = fashionPayments(region, delivery: _delivery);
+    if (!payments.contains(_payment)) {
+      _payment = (_payment ?? '').startsWith('Cash') ? payments.last : null;
+    }
+    final small = GoogleFonts.inter(
+        fontSize: 13.5, height: 1.45, color: AppTheme.textMid);
+
+    return Form(
+      key: _form,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final l in all) _line(l, region),
+          const Divider(height: 24),
+          Row(children: [
+            Expanded(
+                child: Text('Total for items',
+                    style: GoogleFonts.poppins(
+                        fontSize: 16, fontWeight: FontWeight.w600))),
+            Expanded(
+              child: Text(fashionMoney(total, currency),
+                  textAlign: TextAlign.end,
+                  style: GoogleFonts.poppins(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.navyDark)),
+            ),
+          ]),
+          if (sellers > 1)
+            Text(
+                'Your items come from $sellers sellers, so they arrive as $sellers separate orders.',
+                style: small),
+          _heading('Delivery or collection?'),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.local_shipping_outlined),
+                  label: Text('Deliver')),
+              ButtonSegment(
+                  value: false,
+                  icon: Icon(Icons.storefront_outlined),
+                  label: Text('Collect')),
+            ],
+            selected: {_delivery},
+            onSelectionChanged: (s) => setState(() => _delivery = s.first),
+          ),
+          const SizedBox(height: 8),
+          Text(
+              _delivery
+                  ? 'The delivery cost is added when your order is confirmed. You see it in My orders before you pay.'
+                  : 'We tell you where and when to collect once your order is ready.',
+              style: small),
+          _heading('Your details'),
+          _field(_name, 'Your name',
+              max: 100, error: 'Please enter your name.'),
+          _field(_phone, 'Phone number',
+              hint: region.phoneHint,
+              type: TextInputType.phone,
+              max: 30,
+              error: 'Please enter your phone number.'),
+          if (_delivery)
+            _field(_address, 'Delivery address',
+                hint: region.addressHint,
+                lines: 3,
+                max: 500,
+                error: 'Please enter your delivery address.'),
+          _field(_note, 'Note (optional)',
+              hint: 'For example your measurements for custom wear',
+              lines: 5,
+              max: 1000),
+          _heading('How would you like to pay?'),
+          FormField<String>(
+            key: ValueKey('${region.code}$_delivery'),
+            validator: (_) =>
+                _payment == null ? 'Please choose how to pay.' : null,
+            builder: (state) =>
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                for (final p in payments)
+                  ChoiceChip(
+                    label: Text(p),
+                    selected: _payment == p,
+                    onSelected: (_) {
+                      setState(() => _payment = p);
+                      state.didChange(p);
+                    },
+                  ),
+              ]),
+              if (state.hasError)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(state.errorText!,
+                      style:
+                          GoogleFonts.inter(fontSize: 13, color: AppTheme.red)),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 8),
+          Text(
+              'Nothing is charged now. Once your order is confirmed, My orders shows the amount and how to pay.',
+              style: small),
+          if (_message != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(_message!,
+                    style: GoogleFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.red)),
+              ),
+            ),
+          const SizedBox(height: 18),
+          FilledButton(
+            style: fashionButton(),
+            onPressed: lines.isEmpty || tooMany || _sending
+                ? null
+                : () => _order(lines, region),
+            child: Text(_sending ? 'Sending your order…' : 'Place order'),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _line(FashionLine l, AppRegion region) {
+    final p = l.product;
+    final price = p.priceIn(region);
+    final left = l.variant.qty;
+    final short = left != null && l.qty > left;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(children: [
+        ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: FashionPhoto(p.images.firstOrNull, width: 60, height: 72)),
+        const SizedBox(width: 12),
+        Expanded(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(p.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                    fontSize: 14, fontWeight: FontWeight.w600)),
+            if (l.variant.label.isNotEmpty)
+              Text(l.variant.label,
+                  style:
+                      GoogleFonts.inter(fontSize: 13, color: AppTheme.textMid)),
+            Text(
+                price == null
+                    ? 'Not sold in ${region.isUK ? 'the UK' : 'Ghana'}, so it is not in this order'
+                    : short
+                        ? left <= 0
+                            ? 'Sold out. Please remove it.'
+                            : 'Only $left left'
+                        : fashionMoney(price * l.qty, currencyOf(region)),
+                style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: price == null || short
+                        ? AppTheme.red
+                        : AppTheme.navyDark)),
+          ]),
+        ),
+        FashionStepper(
+            name: p.name,
+            quantity: l.qty,
+            max: l.variant.max,
+            onChanged: (q) => widget.basket.set(p, l.variant, q)),
+      ]),
+    );
+  }
+}
+
+/// Order confirmation.
+class FashionOrderedScreen extends StatelessWidget {
+  final FashionService service;
+  final List<String> orderIds;
+  const FashionOrderedScreen(
+      {super.key, required this.service, required this.orderIds});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: AppTheme.white,
+        appBar: fashionBar('Order received'),
+        body: ListView(padding: const EdgeInsets.all(20), children: [
+          const SizedBox(height: 12),
+          const Icon(Icons.check_circle_rounded,
+              size: 72, color: AppTheme.green),
+          const SizedBox(height: 14),
+          Text('Thank you!',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.navyDark)),
+          const SizedBox(height: 6),
+          Text(
+              'We check that everything is ready for you, then confirm your order. Follow every step in My orders.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                  fontSize: 14.5, height: 1.5, color: AppTheme.textMid)),
+          const SizedBox(height: 20),
+          for (final id in orderIds)
+            StreamBuilder(
+              stream: service.order(id),
+              builder: (_, s) => s.data == null
+                  ? const SizedBox.shrink()
+                  : FashionOrderCard(order: s.data!, service: service),
+            ),
+          const SizedBox(height: 14),
+          FilledButton(
+              style: fashionButton(),
+              onPressed: () => Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => FashionOrdersScreen(service: service))),
+              child: const Text('See my orders')),
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Keep shopping')),
+        ]),
+      );
+}

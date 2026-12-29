@@ -7,6 +7,8 @@ import 'package:intl/intl.dart';
 import '../theme/app_theme.dart';
 import '../models/booking.dart';
 import 'booking_screen.dart';
+import 'delivery/delivery_home_screen.dart';
+import 'laundry/laundry_home_screen.dart';
 import '../widgets/animations.dart';
 import '../services/added_services.dart';
 import '../services/contact_helper.dart';
@@ -167,6 +169,8 @@ class _BookingsScreenState extends State<BookingsScreen>
 
   IconData _categoryIcon(String cat) => switch (cat) {
         'Cleaning' => Icons.cleaning_services,
+        'Laundry' => Icons.local_laundry_service,
+        'Delivery' => Icons.local_shipping,
         'Home Care' => Icons.favorite,
         'Construction' => Icons.construction,
         _ => Icons.star,
@@ -177,6 +181,10 @@ class _BookingsScreenState extends State<BookingsScreen>
       {'name': 'Regular House Cleaning', 'icon': '🧹', 'cat': 'Cleaning'},
       {'name': 'Deep Cleaning', 'icon': '✨', 'cat': 'Cleaning'},
       {'name': 'Office Cleaning', 'icon': '🏢', 'cat': 'Cleaning'},
+      for (final s in laundryServices)
+        {'name': s['name']!, 'icon': s['icon']!, 'cat': 'Laundry'},
+      for (final s in deliveryServices)
+        {'name': s['name']!, 'icon': s['icon']!, 'cat': 'Delivery'},
       {'name': 'Personal Care', 'icon': '🫶', 'cat': 'Home Care'},
       {'name': 'Senior Care', 'icon': '👴', 'cat': 'Home Care'},
       {'name': 'Companionship', 'icon': '🤝', 'cat': 'Home Care'},
@@ -523,9 +531,9 @@ class _BookingCard extends StatelessWidget {
               )),
               Expanded(
                   child: _DetailItem(
-                icon: Icons.payment_outlined,
-                label: 'Payment',
-                value: _payLabel(booking.payMethod),
+                icon: Icons.sell_outlined,
+                label: 'Price',
+                value: booking.priceLabel,
               )),
             ]),
 
@@ -666,15 +674,6 @@ class _BookingCard extends StatelessWidget {
         _ => '',
       };
 
-  String _payLabel(String? m) => switch (m) {
-        'pay_later' => 'Invoice',
-        'bank' => 'Bank Transfer',
-        'card' => 'Card',
-        'apple_pay' => 'Apple Pay',
-        'google_pay' => 'Google Pay',
-        _ => 'TBD',
-      };
-
   PopupMenuItem<String> _menuItem(String val, IconData icon, String label,
       {Color? color, bool enabled = true}) {
     return PopupMenuItem(
@@ -802,7 +801,7 @@ class _DetailItem extends StatelessWidget {
                       fontSize: 13,
                       color: AppTheme.navyDark,
                       fontWeight: FontWeight.w500),
-                  maxLines: fullWidth ? 3 : 1,
+                  maxLines: fullWidth ? 6 : 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ])),

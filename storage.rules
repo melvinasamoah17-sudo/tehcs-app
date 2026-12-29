@@ -38,6 +38,21 @@ service firebase.storage {
                     && (request.auth.uid == clientUid || isStaff());
     }
 
+    // Fashion product photos: fashion/{uid of who added them}/{file}. Shown
+    // to every customer; only the admin and approved sellers can add them.
+    match /fashion/{userId}/{fileName} {
+      allow read: if true;
+      allow create: if request.auth != null
+                    && request.auth.uid == userId
+                    && (request.auth.token.email == 'twitchempireinfo@gmail.com' ||
+                        firestore.get(/databases/(default)/documents/fashion_vendors/$(request.auth.uid)).data.status == 'approved')
+                    && request.resource.size < 5 * 1024 * 1024
+                    && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if request.auth != null
+                    && (request.auth.uid == userId ||
+                        request.auth.token.email == 'twitchempireinfo@gmail.com');
+    }
+
     // Catch-all: deny everything else by default
     match /{allPaths=**} {
       allow read, write: if false;

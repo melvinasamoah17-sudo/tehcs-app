@@ -8,6 +8,7 @@ import '../theme/dash_theme.dart';
 import '../widgets/dashboard_widgets.dart';
 import '../models/booking.dart';
 import '../services/added_services.dart';
+import '../services/fashion_service.dart';
 import '../services/session_control.dart';
 import 'admin_messages_screen.dart';
 import 'announcements_admin.dart';
@@ -15,6 +16,8 @@ import 'auth/login_screen.dart';
 import '../widgets/animations.dart';
 import '../widgets/admin_notification_bell.dart';
 import '../widgets/admin_insights.dart';
+import 'fashion/fashion_manage.dart';
+import 'fashion/fashion_widgets.dart';
 import 'staff/staff_attendance.dart';
 import 'store/store_admin.dart';
 import '../services/push_service.dart';
@@ -44,7 +47,7 @@ class _AdminPanelState extends State<AdminPanel> {
   // Page indexes
   static const _home = 0, _bookings = 1, _support = 2, _users = 3;
   static const _finance = 4, _staff = 5, _categories = 6, _store = 7;
-  static const _announcements = 8;
+  static const _announcements = 8, _fashion = 9;
 
   static const _pageTitles = {
     _bookings: ('MANAGE', 'Bookings'),
@@ -54,6 +57,7 @@ class _AdminPanelState extends State<AdminPanel> {
     _staff: ('TEAM', 'Staff'),
     _categories: ('SERVICES', 'Categories'),
     _store: ('PRODUCTS', 'Store'),
+    _fashion: ('SHOP', 'Fashion & Style'),
     _announcements: ('CUSTOMERS', 'Announcements'),
   };
 
@@ -174,6 +178,12 @@ class _AdminPanelState extends State<AdminPanel> {
                 const Color(0xFF8B5CF6)
               ),
               (
+                _fashion,
+                Icons.checkroom_rounded,
+                'Fashion & Style',
+                kFashionColor
+              ),
+              (
                 _store,
                 Icons.storefront_rounded,
                 'Store',
@@ -193,8 +203,9 @@ class _AdminPanelState extends State<AdminPanel> {
                 title: Text(label,
                     style: GoogleFonts.poppins(
                         fontWeight: FontWeight.w700, color: Dash.text)),
-                trailing:
-                    Icon(Icons.chevron_right_rounded, color: Dash.textMute),
+                trailing: page == _fashion
+                    ? const _NewFashionOrders()
+                    : Icon(Icons.chevron_right_rounded, color: Dash.textMute),
                 onTap: () => Navigator.pop(ctx, page),
               ),
           ]),
@@ -223,6 +234,7 @@ class _AdminPanelState extends State<AdminPanel> {
         _store => StoreAdmin(
             email: FirebaseAuth.instance.currentUser?.email ?? ''),
         _announcements => const AnnouncementsAdmin(),
+        _fashion => const FashionManage(),
         _ => const SizedBox.shrink(),
       };
 
@@ -251,7 +263,7 @@ class _AdminPanelState extends State<AdminPanel> {
                 child: IndexedStack(
                   index: _page,
                   children: [
-                    for (var i = 0; i <= _announcements; i++)
+                    for (var i = 0; i <= _fashion; i++)
                       _visited.contains(i) && (_isAdmin || i < _finance)
                           ? _pageFor(i)
                           : const SizedBox.shrink(),
@@ -355,6 +367,28 @@ class _AdminPanelState extends State<AdminPanel> {
 // ══════════════════════════════════════════
 // 1. OVERVIEW TAB
 // ══════════════════════════════════════════
+/// How many fashion orders still have to be confirmed.
+class _NewFashionOrders extends StatefulWidget {
+  const _NewFashionOrders();
+  @override
+  State<_NewFashionOrders> createState() => _NewFashionOrdersState();
+}
+
+class _NewFashionOrdersState extends State<_NewFashionOrders> {
+  final _count = FashionService.instance.newOrders();
+  @override
+  Widget build(BuildContext context) => StreamBuilder(
+        stream: _count,
+        builder: (_, s) => (s.data ?? 0) == 0
+            ? Icon(Icons.chevron_right_rounded, color: Dash.textMute)
+            : Badge(
+                backgroundColor: AppTheme.red,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                largeSize: 22,
+                label: Text('${s.data} new')),
+      );
+}
+
 class _OverviewTab extends StatefulWidget {
   final bool isAdmin;
   final String? category; // null = all services (admin)
@@ -809,6 +843,12 @@ class _OverviewTabState extends State<_OverviewTab> {
     final c = cat.toLowerCase();
     if (c.contains('clean')) {
       return (Icons.cleaning_services_rounded, const Color(0xFF3D80E8));
+    }
+    if (c.contains('laundry')) {
+      return (Icons.local_laundry_service_rounded, const Color(0xFF1E9BC4));
+    }
+    if (c.contains('deliver')) {
+      return (Icons.local_shipping_rounded, const Color(0xFF0E7490));
     }
     if (c.contains('construct') || c.contains('build')) {
       return (Icons.construction_rounded, const Color(0xFFF5B533));
@@ -1558,19 +1598,14 @@ class _StaffTab extends StatelessWidget {
       'Cleaner',
       'Cook / Chef',
       'Driver',
+      'Rider',
       'Nurse',
       'Plumber',
       'Electrician',
       'Builder',
       'Other'
     ];
-    final categories = [
-      'Cleaning',
-      'Home Care',
-      'Medical',
-      'Non-Medical',
-      'Construction'
-    ];
+    const categories = AddedServices.categories;
 
     showModalBottomSheet(
       context: context,
@@ -2212,8 +2247,17 @@ class _BookingRow extends StatelessWidget {
 
               // Assign staff
               if (isAdmin) ...[
-                _row(Icons.badge_outlined, 'Pay Method',
-                    booking.payMethod.isNotEmpty ? booking.payMethod : '—'),
+                Row(children: [
+                  Expanded(
+                      child: _row(
+                          Icons.sell_outlined, 'Price', booking.priceLabel)),
+                  _ActionBtn(
+                      label: booking.agreedPrice.isEmpty
+                          ? 'Set price'
+                          : 'Change price',
+                      color: Dash.accent,
+                      onTap: () => _setPrice(context)),
+                ]),
                 const SizedBox(height: 10),
               ],
 
@@ -2254,6 +2298,28 @@ class _BookingRow extends StatelessWidget {
       .collection('bookings')
       .doc(docId)
       .update({'status': status});
+
+  // Admin only (also enforced by Firestore rules)
+  Future<void> _setPrice(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final price = await showDialog<String>(
+        context: context,
+        builder: (_) => PriceDialog(current: booking.agreedPrice));
+    if (price == null) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('bookings')
+          .doc(docId)
+          .update({'agreedPrice': price});
+      messenger.showSnackBar(SnackBar(
+          content: Text(price.isEmpty
+              ? 'Price removed.'
+              : 'Price saved. The customer can see it in their bookings.')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('The price was not saved. Please try again.')));
+    }
+  }
 
   // Admin only (also enforced by Firestore rules)
   Future<void> _confirmDelete(BuildContext context) async {
@@ -2297,6 +2363,49 @@ class _BookingRow extends StatelessWidget {
                       color: Dash.text,
                       fontWeight: FontWeight.w400))),
         ]),
+      );
+}
+
+/// Asks the admin for the price agreed with a customer. Gives back what was
+/// typed, or null when cancelled.
+class PriceDialog extends StatefulWidget {
+  final String current;
+  const PriceDialog({super.key, this.current = ''});
+  @override
+  State<PriceDialog> createState() => _PriceDialogState();
+}
+
+class _PriceDialogState extends State<PriceDialog> {
+  late final _ctrl = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _save() => Navigator.pop(context, _ctrl.text.trim());
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Agreed price'),
+        content: TextField(
+          controller: _ctrl,
+          autofocus: true,
+          maxLength: 30,
+          onSubmitted: (_) => _save(),
+          decoration: const InputDecoration(
+              hintText: 'GH₵ 80 or £25',
+              helperMaxLines: 3,
+              helperText:
+                  'Agree this with the customer first. They will see it in their bookings.'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          TextButton(onPressed: _save, child: const Text('Save')),
+        ],
       );
 }
 
