@@ -1,4 +1,7 @@
 rules_version = '2';
+// These rules read Firestore (firestore.get / exists), so the Firebase Storage
+// service account needs the role "Firebase Rules Firestore Service Agent".
+// Firebase asks to grant it when these rules are deployed from a terminal.
 service firebase.storage {
   match /b/{bucket}/o {
 
