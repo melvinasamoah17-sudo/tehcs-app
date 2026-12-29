@@ -5,8 +5,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../services/fashion_service.dart';
+import '../../services/region_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/dash_theme.dart';
+import 'fashion_basket_screen.dart';
 import 'fashion_orders_screen.dart';
 import 'fashion_widgets.dart';
 
@@ -27,7 +29,7 @@ class _FashionManageState extends State<FashionManage> {
   late final _orders = _service.ordersToManage(admin: _admin);
   late final _products = _service.productsToManage(admin: _admin);
   late final _sellers = _service.sellers();
-  bool _openOnly = true;
+  String _show = 'open';
   String _find = '';
 
   @override
@@ -69,21 +71,62 @@ class _FashionManageState extends State<FashionManage> {
 
   // ── Orders ──
   Widget _orderTab(List<FashionOrder> all) {
-    final shown = _openOnly ? all.where((o) => o.open).toList() : all;
+    final shown = switch (_show) {
+      'open' => all.where((o) => o.open).toList(),
+      'owed' => all.where((o) => o.owedToSeller).toList(),
+      _ => all,
+    };
+    final owed = <String, double>{};
+    if (_show == 'owed') {
+      for (final o in shown) {
+        final key = '${o.vendorName}|${o.currency}';
+        owed[key] = (owed[key] ?? 0) + o.total;
+      }
+    }
     return ListView(padding: const EdgeInsets.all(16), children: [
       Wrap(spacing: 8, children: [
-        for (final (open, label) in [(true, 'To do'), (false, 'All orders')])
+        for (final (show, label) in [
+          ('open', 'To do'),
+          ('all', 'All orders'),
+          ('owed', _admin ? 'Owed to sellers' : 'Owed to you'),
+        ])
           ChoiceChip(
               label: Text(label),
-              selected: _openOnly == open,
-              onSelected: (_) => setState(() => _openOnly = open)),
+              selected: _show == show,
+              onSelected: (_) => setState(() => _show = show)),
       ]),
+      if (_admin)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+              onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => FashionPayDetails(service: _service))),
+              icon: const Icon(Icons.account_balance_wallet_outlined, size: 19),
+              label: const Text('How customers pay TEHCS')),
+        ),
       const SizedBox(height: 10),
       if (shown.isEmpty)
-        FashionMessage(Icons.receipt_long_outlined,
-            _openOnly ? 'No orders to do right now.' : 'No orders yet.'),
+        FashionMessage(
+            Icons.receipt_long_outlined,
+            switch (_show) {
+              'open' => 'No orders to do right now.',
+              'owed' => _admin
+                  ? 'Nothing to pay to sellers right now.'
+                  : 'TEHCS owes you nothing right now.',
+              _ => 'No orders yet.',
+            }),
+      for (final e in owed.entries)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+              '${e.key.split('|').first}: ${fashionMoney(e.value, e.key.split('|').last)}',
+              style: _title),
+        ),
       for (final o in shown)
-        FashionOrderCard(order: o, service: _service, manage: true),
+        FashionOrderCard(
+            order: o, service: _service, manage: true, seller: !_admin),
     ]);
   }
 
@@ -264,6 +307,101 @@ class _FashionManageState extends State<FashionManage> {
       fontSize: 14.5, fontWeight: FontWeight.w600, color: Dash.text);
   TextStyle get _small =>
       GoogleFonts.inter(fontSize: 13, height: 1.4, color: Dash.textMid);
+}
+
+/// The admin types once how customers pay TEHCS. Every order then shows it.
+class FashionPayDetails extends StatefulWidget {
+  final FashionService service;
+  const FashionPayDetails({super.key, required this.service});
+
+  @override
+  State<FashionPayDetails> createState() => _FashionPayDetailsState();
+}
+
+class _FashionPayDetailsState extends State<FashionPayDetails> {
+  static final _ways = [
+    for (final r in AppRegion.all)
+      for (final p in fashionPayments(r, delivery: true, cash: false))
+        (
+          key: FashionService.payDetailsKey(currencyOf(r), p),
+          label: '$p (${r.name})'
+        ),
+  ];
+  late final _boxes = {for (final w in _ways) w.key: TextEditingController()};
+  bool _ready = false, _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.service.payDetailsNow().then((d) {
+      if (!mounted) return;
+      _boxes.forEach((k, c) => c.text = d[k] ?? '');
+      setState(() => _ready = true);
+    }).catchError((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('This could not be loaded. Please try again.')));
+      Navigator.pop(context);
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final c in _boxes.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    final ok = await fashionDo(
+        context,
+        () => widget.service.savePayDetails({
+              for (final e in _boxes.entries) e.key: e.value.text.trim()
+            }..removeWhere((_, v) => v.isEmpty)),
+        done: 'Payment details saved');
+    if (!mounted) return;
+    ok ? Navigator.pop(context) : setState(() => _saving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Dash.bg,
+        appBar: AppBar(title: const Text('How customers pay TEHCS')),
+        body: !_ready
+            ? Center(child: CircularProgressIndicator(color: Dash.accent))
+            : SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                          'Customers see these once their order is confirmed. All money comes to TEHCS, also for sellers’ products.',
+                          style: GoogleFonts.inter(
+                              fontSize: 14, height: 1.45, color: Dash.textMid)),
+                      const SizedBox(height: 16),
+                      for (final w in _ways)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: TextField(
+                              controller: _boxes[w.key],
+                              minLines: 1,
+                              maxLines: 4,
+                              maxLength: 500,
+                              decoration: InputDecoration(
+                                  labelText: w.label,
+                                  hintText: w.key.contains('Bank')
+                                      ? 'Bank, account name and number'
+                                      : 'Number and name',
+                                  counterText: '')),
+                        ),
+                      ElevatedButton(
+                          onPressed: _saving ? null : _save,
+                          child: Text(_saving ? 'Saving…' : 'Save')),
+                    ]),
+              ),
+      );
 }
 
 class _KeepAlive extends StatefulWidget {

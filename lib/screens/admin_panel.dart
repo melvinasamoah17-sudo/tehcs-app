@@ -15,6 +15,7 @@ import 'announcements_admin.dart';
 import 'auth/login_screen.dart';
 import '../widgets/animations.dart';
 import '../widgets/admin_notification_bell.dart';
+import '../widgets/tell_customer.dart';
 import '../widgets/admin_insights.dart';
 import 'fashion/fashion_manage.dart';
 import 'fashion/fashion_widgets.dart';
@@ -2311,10 +2312,18 @@ class _BookingRow extends StatelessWidget {
           .collection('bookings')
           .doc(docId)
           .update({'agreedPrice': price});
-      messenger.showSnackBar(SnackBar(
-          content: Text(price.isEmpty
-              ? 'Price removed.'
-              : 'Price saved. The customer can see it in their bookings.')));
+      if (price.isEmpty || !context.mounted) {
+        messenger.showSnackBar(SnackBar(
+            content: Text(price.isEmpty ? 'Price removed.' : 'Price saved.')));
+        return;
+      }
+      await showTellCustomer(context,
+          title: 'Price saved',
+          name: booking.clientName,
+          phone: booking.phone,
+          message:
+              'Hello ${booking.clientName}, this is TEHCS. The agreed price for ${booking.service} on ${booking.date} is $price. Thank you.',
+          uk: price.contains('£'));
     } catch (_) {
       messenger.showSnackBar(const SnackBar(
           content: Text('The price was not saved. Please try again.')));

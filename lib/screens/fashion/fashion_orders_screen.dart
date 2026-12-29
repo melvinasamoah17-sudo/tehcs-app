@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../services/fashion_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/dash_theme.dart';
+import '../../widgets/tell_customer.dart';
 import 'fashion_widgets.dart';
 
 String _when(DateTime? d) =>
@@ -65,11 +66,15 @@ class FashionOrderCard extends StatelessWidget {
 
   /// For the seller or the admin, who can move the order on.
   final bool manage;
+
+  /// The seller of the order: may not touch the payment.
+  final bool seller;
   const FashionOrderCard(
       {super.key,
       required this.order,
       required this.service,
-      this.manage = false});
+      this.manage = false,
+      this.seller = false});
 
   @override
   Widget build(BuildContext context) {
@@ -87,7 +92,10 @@ class FashionOrderCard extends StatelessWidget {
               context,
               MaterialPageRoute(
                   builder: (_) => FashionOrderScreen(
-                      order: o, service: service, manage: manage))),
+                      order: o,
+                      service: service,
+                      manage: manage,
+                      seller: seller))),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Row(children: [
@@ -158,12 +166,13 @@ class FashionStatusChip extends StatelessWidget {
 class FashionOrderScreen extends StatefulWidget {
   final FashionOrder order;
   final FashionService service;
-  final bool manage;
+  final bool manage, seller;
   const FashionOrderScreen(
       {super.key,
       required this.order,
       required this.service,
-      this.manage = false});
+      this.manage = false,
+      this.seller = false});
 
   @override
   State<FashionOrderScreen> createState() => _FashionOrderScreenState();
@@ -171,16 +180,18 @@ class FashionOrderScreen extends StatefulWidget {
 
 class _FashionOrderScreenState extends State<FashionOrderScreen> {
   late final _stream = widget.service.order(widget.order.id);
+  late final _payDetails = widget.service.payDetails();
   late final _warnings = widget.manage && widget.order.status == 'placed'
       ? widget.service.priceWarnings(widget.order)
       : null;
   bool _busy = false;
 
-  Future<void> _run(Future<void> Function() work, String done) async {
-    if (_busy) return;
+  Future<bool> _run(Future<void> Function() work, String done) async {
+    if (_busy) return false;
     setState(() => _busy = true);
-    await fashionDo(context, work, done: done);
+    final ok = await fashionDo(context, work, done: done);
     if (mounted) setState(() => _busy = false);
+    return ok;
   }
 
   Future<void> _cancel(FashionOrder o) async {
@@ -189,7 +200,7 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Cancel this order?'),
         content: Text(widget.manage
-            ? 'The customer will see that order ${o.ref} is cancelled.${o.stockTaken ? ' The items go back into stock.' : ''}${o.paid ? ' It is marked as paid, so remember to give the money back.' : ''}'
+            ? 'The customer will see that order ${o.ref} is cancelled.${o.stockTaken ? ' The items go back into stock.' : ''}${o.paid ? widget.seller ? ' TEHCS gives the customer the money back.' : ' It is marked as paid, so remember to give the money back.' : ''}'
             : 'Order ${o.ref} will not be prepared.'),
         actions: [
           TextButton(
@@ -213,17 +224,52 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
       await _run(() => widget.service.setStatus(o, o.next!), 'Order updated');
       return;
     }
-    final last = await widget.service.lastPayInfo(o);
+    await _agree(o);
+  }
+
+  /// Saves what was agreed with the customer, and confirms a new order.
+  Future<void> _agree(FashionOrder o) async {
+    var last = o.payInfo;
+    if (last.isEmpty && !widget.seller && !o.payment.startsWith('Cash')) {
+      try {
+        last = (await widget.service.payDetailsNow())[
+                FashionService.payDetailsKey(o.currency, o.payment)] ??
+            '';
+      } catch (_) {} // the admin types it instead
+    }
     if (!mounted) return;
-    final typed = await showDialog<({double? fee, String payInfo})>(
+    final typed = await showDialog<FashionAgreement>(
         context: context,
-        builder: (_) => FashionConfirmDialog(order: o, payInfo: last));
+        builder: (_) => FashionConfirmDialog(
+            order: o, payInfo: last, seller: widget.seller));
     if (typed == null) return;
-    widget.service.rememberPayInfo(o, typed.payInfo).ignore();
-    await _run(
-        () => widget.service.setStatus(o, 'confirmed',
-            deliveryFee: typed.fee, payInfo: typed.payInfo),
-        'Order confirmed. The items are out of your stock.');
+    final payInfo = widget.seller ? null : typed.payInfo;
+    final isNew = o.status == 'placed';
+    final ok = await _run(
+        () => isNew
+            ? widget.service.setStatus(o, 'confirmed',
+                deliveryFee: typed.fee,
+                agreedPrice: typed.price,
+                payInfo: payInfo)
+            : widget.service.saveAgreement(o,
+                deliveryFee: typed.fee,
+                agreedPrice: typed.price,
+                payInfo: payInfo),
+        isNew ? 'Order confirmed. The items are out of your stock.' : 'Saved');
+    if (!ok || widget.seller || !mounted) return;
+    final FashionOrder? now;
+    try {
+      now = await widget.service.orderNow(o.id);
+    } catch (_) {
+      return; // saved; the details are on the order's page
+    }
+    if (now == null || !mounted) return;
+    await showTellCustomer(context,
+        title: isNew ? 'Order confirmed' : 'Saved',
+        name: now.customerName,
+        phone: now.phone,
+        message: fashionAgreedMessage(now, howToPay: now.payInfo),
+        uk: now.currency == 'GBP');
   }
 
   @override
@@ -265,6 +311,23 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
                     [for (final w in s.data!) Text(w, style: _text)]),
           ),
         if (widget.manage && o.open) ..._sellerButtons(o),
+        if (widget.manage &&
+            !widget.seller &&
+            (o.owedToSeller || o.sellerPaid)) ...[
+          OutlinedButton(
+              onPressed: _busy
+                  ? null
+                  : () => _run(
+                      () => widget.service.setSellerPaid(o, !o.sellerPaid),
+                      'Saved'),
+              style: OutlinedButton.styleFrom(foregroundColor: Dash.accent),
+              child: Text(
+                  o.sellerPaid
+                      ? 'Seller is not paid yet'
+                      : 'I have paid the seller',
+                  textAlign: TextAlign.center)),
+          const SizedBox(height: 14),
+        ],
         _box('Items', [
           for (final i in o.items)
             Padding(
@@ -297,11 +360,13 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
             ),
           Divider(color: Dash.border),
           _row('Items', fashionMoney(o.itemsTotal, o.currency)),
+          if (o.itemsPrice != o.itemsTotal)
+            _row('Agreed price', fashionMoney(o.itemsPrice, o.currency)),
           if (o.delivery)
             _row(
                 'Delivery',
                 o.deliveryFee == null
-                    ? 'Added when confirmed'
+                    ? 'To be agreed'
                     : o.deliveryFee == 0
                         ? 'Free'
                         : fashionMoney(o.deliveryFee!, o.currency)),
@@ -310,13 +375,24 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
         _box('Payment', [
           _row('Paying by', o.payment),
           _row('Payment', o.paid ? 'Received' : 'Not received yet'),
-          if (o.payInfo.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text('How to pay', style: _small),
-            SelectableText(o.payInfo, style: _text),
-          ],
+          if (widget.manage && o.fromSeller && o.paid)
+            _row('Money to the seller',
+                o.sellerPaid ? 'Paid by TEHCS' : 'Still with TEHCS'),
+          if (widget.seller)
+            Text(
+                'Customers pay TEHCS. TEHCS pays you after the order is finished.',
+                style: _small)
+          else if (o.payInfo.isNotEmpty)
+            _howToPay(o.payInfo)
+          else if (o.status != 'placed' && o.open && !o.paid)
+            StreamBuilder(
+                stream: _payDetails,
+                builder: (_, s) => _howToPay(s.data?[
+                        FashionService.payDetailsKey(o.currency, o.payment)] ??
+                    'We tell you by phone or text.')),
           if (!widget.manage && !o.paid && o.status == 'placed')
-            Text('Please wait until your order is confirmed before you pay.',
+            Text(
+                'We agree the price, payment and delivery with you by phone or in person first.',
                 style: _small),
         ]),
         _box(o.delivery ? 'Delivery' : 'Collection', [
@@ -327,6 +403,15 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
           if (o.delivery) _row('Address', o.address),
           if (o.note.isNotEmpty) _row('Note', o.note),
           _row('Sold by', o.vendorName),
+          if (widget.manage && !widget.seller) ...[
+            const SizedBox(height: 8),
+            TellCustomer(
+                phone: o.phone,
+                message: o.status == 'placed'
+                    ? 'Hello ${o.customerName}, this is TEHCS about your order ${o.ref}.'
+                    : fashionAgreedMessage(o, howToPay: o.payInfo),
+                uk: o.currency == 'GBP'),
+          ],
         ]),
         if (!widget.manage) ...[
           if (o.status == 'placed')
@@ -340,24 +425,51 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
         ],
       ];
 
+  Widget _howToPay(String text) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('How to pay TEHCS', style: _small),
+          SelectableText(text, style: _text),
+        ]),
+      );
+
+  /// A seller sends nothing before TEHCS has the money.
+  bool _waiting(FashionOrder o) =>
+      o.fromSeller && !o.paid && o.status != 'placed';
+
   List<Widget> _sellerButtons(FashionOrder o) => [
         FilledButton(
           style: fashionButton(),
-          onPressed: _busy ? null : () => _next(o),
+          onPressed: _busy || _waiting(o) ? null : () => _next(o),
           child: Text(_busy
               ? 'Saving…'
               : o.status == 'placed'
                   ? 'Confirm this order'
                   : 'Mark as “${fashionStatus(o.next!, delivery: o.delivery)}”'),
         ),
+        if (_waiting(o))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+                widget.seller
+                    ? 'Please do not send anything yet. This button works as soon as TEHCS has received the payment.'
+                    : 'Mark it as paid first. The seller waits for this.',
+                textAlign: TextAlign.center,
+                style: _small),
+          ),
         const SizedBox(height: 8),
-        OutlinedButton(
-            onPressed: _busy
-                ? null
-                : () => _run(() => widget.service.setPaid(o, !o.paid),
-                    o.paid ? 'Marked as not paid' : 'Marked as paid'),
-            style: OutlinedButton.styleFrom(foregroundColor: Dash.accent),
-            child: Text(o.paid ? 'Mark as not paid' : 'Mark as paid')),
+        if (!widget.seller && o.status != 'placed')
+          TextButton(
+              onPressed: _busy ? null : () => _agree(o),
+              child: const Text('Change price, delivery or payment')),
+        if (!widget.seller)
+          OutlinedButton(
+              onPressed: _busy
+                  ? null
+                  : () => _run(() => widget.service.setPaid(o, !o.paid),
+                      o.paid ? 'Marked as not paid' : 'Marked as paid'),
+              style: OutlinedButton.styleFrom(foregroundColor: Dash.accent),
+              child: Text(o.paid ? 'Mark as not paid' : 'Mark as paid')),
         TextButton(
             onPressed: _busy ? null : () => _cancel(o),
             child: const Text('Cancel order',
@@ -442,12 +554,15 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
   }
 }
 
+typedef FashionAgreement = ({double? fee, double? price, String payInfo});
+
 /// Asks the seller for the delivery cost and how the customer can pay.
 class FashionConfirmDialog extends StatefulWidget {
   final FashionOrder order;
   final String payInfo;
+  final bool seller;
   const FashionConfirmDialog(
-      {super.key, required this.order, this.payInfo = ''});
+      {super.key, required this.order, this.payInfo = '', this.seller = false});
 
   @override
   State<FashionConfirmDialog> createState() => _FashionConfirmDialogState();
@@ -455,32 +570,57 @@ class FashionConfirmDialog extends StatefulWidget {
 
 class _FashionConfirmDialogState extends State<FashionConfirmDialog> {
   final _form = GlobalKey<FormState>();
-  final _fee = TextEditingController();
+  late final _fee =
+      TextEditingController(text: widget.order.deliveryFee?.toStringAsFixed(2));
   late final _pay = TextEditingController(text: widget.payInfo);
+  late final _price =
+      TextEditingController(text: widget.order.itemsPrice.toStringAsFixed(2));
 
   @override
   void dispose() {
     _fee.dispose();
     _pay.dispose();
+    _price.dispose();
     super.dispose();
   }
 
-  double? get _typedFee =>
-      double.tryParse(_fee.text.replaceAll(',', '').trim());
+  static double? _number(TextEditingController c) =>
+      double.tryParse(c.text.replaceAll(',', '').trim());
+  double? get _typedFee => _number(_fee);
 
   @override
   Widget build(BuildContext context) {
     final o = widget.order;
     final cash = o.payment.startsWith('Cash');
     return AlertDialog(
-      title: const Text('Confirm this order'),
+      title: Text(o.status == 'placed'
+          ? 'Confirm this order'
+          : 'Price, delivery and payment'),
       content: Form(
         key: _form,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(
-                'The customer pays by ${o.payment}. The items come out of your stock.'),
+            Text(widget.seller
+                ? 'The items come out of your stock. The customer pays TEHCS, and we tell you when to send the order.'
+                : 'Agree everything with ${o.customerName} by phone or in person first. They would like to pay by ${o.payment}.'),
             const SizedBox(height: 14),
+            if (!widget.seller) ...[
+              TextFormField(
+                controller: _price,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                    labelText:
+                        'Agreed price for the items (${o.currency == 'GBP' ? '£' : 'GH₵'})'),
+                validator: (_) {
+                  final n = _number(_price);
+                  return n == null || !n.isFinite || n <= 0
+                      ? 'Enter the agreed price.'
+                      : null;
+                },
+              ),
+              const SizedBox(height: 14),
+            ],
             if (o.delivery)
               TextFormField(
                 controller: _fee,
@@ -498,23 +638,24 @@ class _FashionConfirmDialogState extends State<FashionConfirmDialog> {
                 },
               ),
             const SizedBox(height: 14),
-            TextFormField(
-              controller: _pay,
-              minLines: 2,
-              maxLines: 5,
-              maxLength: 500,
-              decoration: InputDecoration(
-                  labelText: cash
-                      ? 'Message to the customer (optional)'
-                      : 'How to pay',
-                  helperText: cash
-                      ? null
-                      : 'For example the mobile money number and name, or the bank details.',
-                  helperMaxLines: 3),
-              validator: (v) => !cash && (v ?? '').trim().isEmpty
-                  ? 'Tell the customer how to pay.'
-                  : null,
-            ),
+            if (!widget.seller)
+              TextFormField(
+                controller: _pay,
+                minLines: 2,
+                maxLines: 5,
+                maxLength: 500,
+                decoration: InputDecoration(
+                    labelText: cash
+                        ? 'Message to the customer (optional)'
+                        : 'How to pay TEHCS',
+                    helperText: cash
+                        ? null
+                        : 'For example the mobile money number and name, or the bank details.',
+                    helperMaxLines: 3),
+                validator: (v) => !cash && (v ?? '').trim().isEmpty
+                    ? 'Tell the customer how to pay.'
+                    : null,
+              ),
           ]),
         ),
       ),
@@ -526,10 +667,11 @@ class _FashionConfirmDialogState extends State<FashionConfirmDialog> {
               if (!_form.currentState!.validate()) return;
               Navigator.pop(context, (
                 fee: o.delivery ? _typedFee : null,
+                price: widget.seller ? null : _number(_price),
                 payInfo: _pay.text.trim()
               ));
             },
-            child: const Text('Confirm order')),
+            child: Text(o.status == 'placed' ? 'Confirm order' : 'Save')),
       ],
     );
   }

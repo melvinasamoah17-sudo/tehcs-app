@@ -209,6 +209,11 @@ exports.onFashionOrderUpdated = onDocumentUpdated(
   async (event) => {
     const before = event.data.before.data();
     const o = event.data.after.data();
+    if (!before.paid && o.paid && o.vendorId) {
+      await sendPush(await tokensForUid(o.vendorId), 'Payment received',
+        `TEHCS has the payment for order ${o.ref || ''}. You can send it now.`,
+        { type: 'fashion_order', orderId: event.params.id });
+    }
     if (before.status === o.status) return;
     const text = {
       confirmed: 'is confirmed. Open My fashion orders to see the total and how to pay.',

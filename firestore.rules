@@ -333,8 +333,10 @@ service cloud.firestore {
         && request.resource.data.phone.size() <= 30
         && request.resource.data.address.size() <= 500
         && request.resource.data.note.size() <= 1000
+        // Customers pay TEHCS first, so there is no cash with sellers.
         && (request.resource.data.vendorId == '' ||
-            get(/databases/$(database)/documents/fashion_vendors/$(request.resource.data.vendorId)).data.status == 'approved');
+            (!request.resource.data.payment.matches('(?i)cash.*') &&
+            get(/databases/$(database)/documents/fashion_vendors/$(request.resource.data.vendorId)).data.status == 'approved'));
       allow read: if isAdmin() || (request.auth != null && (
         resource.data.uid == request.auth.uid ||
         (resource.data.vendorId == request.auth.uid && approvedSeller())));
@@ -345,11 +347,19 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['status', 'history', 'updatedAt'])) ||
         (resource.data.vendorId == request.auth.uid && approvedSeller()
-          && request.resource.data.status in
-               ['placed', 'confirmed', 'packed', 'on_the_way', 'ready', 'completed', 'cancelled']
+          // Only the admin marks an order as paid, and nothing is sent before.
+          && (request.resource.data.status in ['placed', 'confirmed', 'cancelled'] ||
+            (resource.data.paid == true && request.resource.data.status in
+               ['packed', 'on_the_way', 'ready', 'completed']))
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['status', 'history', 'updatedAt', 'paid', 'deliveryFee', 'payInfo']))));
+               .hasOnly(['status', 'history', 'updatedAt', 'deliveryFee']))));
       allow delete: if isAdmin();
+    }
+
+    // How customers pay TEHCS (mobile money numbers, bank details).
+    match /fashion_settings/{docId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
     }
   }
 }

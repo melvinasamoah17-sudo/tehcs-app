@@ -3,22 +3,31 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/fashion_service.dart';
 import '../../services/region_service.dart';
+import '../../services/store_service.dart';
 import '../../theme/app_theme.dart';
+import '../store/store_screen.dart';
 import 'fashion_orders_screen.dart';
 import 'fashion_widgets.dart';
 
-List<String> fashionPayments(AppRegion r, {required bool delivery}) => [
+/// Cash is only for TEHCS's own products: with sellers, TEHCS is paid first.
+List<String> fashionPayments(AppRegion r,
+        {required bool delivery, bool cash = true}) =>
+    [
       if (!r.isUK) ...['MTN MoMo', 'Telecel Cash', 'AirtelTigo Money'],
       'Bank transfer',
-      delivery ? 'Cash on delivery' : 'Cash on collection',
+      if (cash) delivery ? 'Cash on delivery' : 'Cash on collection',
     ];
 
 /// Basket and checkout.
 class FashionBasketScreen extends StatefulWidget {
   final FashionService service;
   final FashionBasket basket;
+  final Future<bool> Function(BuildContext, Uri) openLink;
   const FashionBasketScreen(
-      {super.key, required this.service, required this.basket});
+      {super.key,
+      required this.service,
+      required this.basket,
+      this.openLink = openStoreWhatsApp});
 
   @override
   State<FashionBasketScreen> createState() => _FashionBasketScreenState();
@@ -64,8 +73,8 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
       final gone = widget.basket.tidy(await widget.service.load());
       if (gone > 0 && mounted) {
         setState(() => _message = gone == 1
-            ? 'One item is no longer sold, so we took it out of your basket.'
-            : '$gone items are no longer sold, so we took them out of your basket.');
+            ? 'One item is no longer sold, so we took it out of your cart.'
+            : '$gone items are no longer sold, so we took them out of your cart.');
       }
     } on FashionException catch (e) {
       if (mounted) setState(() => _message = e.message);
@@ -97,6 +106,17 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
           region);
       widget.basket.remove(lines);
       if (!mounted) return;
+      // The order is saved; WhatsApp tells the team, like in the store.
+      try {
+        final orders = [for (final id in ids) await widget.service.orderNow(id)]
+            .whereType<FashionOrder>()
+            .toList();
+        if (orders.isNotEmpty && mounted) {
+          await widget.openLink(
+              context, storeWhatsApp(region, fashionOrderMessage(orders)));
+        }
+      } catch (_) {} // the order itself is safe
+      if (!mounted) return;
       Navigator.pushReplacement(
           context,
           MaterialPageRoute(
@@ -125,7 +145,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
             canPop: !_sending,
             child: Scaffold(
               backgroundColor: AppTheme.white,
-              appBar: fashionBar('Your basket'),
+              appBar: fashionBar('Your cart'),
               body: lines.isNotEmpty
                   ? _checkout(lines)
                   : products == null && _message == null
@@ -136,7 +156,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
                           Icons.shopping_bag_outlined,
                           [
                             if (_message != null) _message!,
-                            'Your basket is empty.'
+                            'Your cart is empty.'
                           ].join('\n\n')),
             ),
           );
@@ -185,9 +205,14 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
     final sellers = {for (final l in lines) l.product.vendorId}.length;
     final tooMany =
         lines.any((l) => l.variant.qty != null && l.qty > l.variant.qty!);
-    final payments = fashionPayments(region, delivery: _delivery);
+    final payments = fashionPayments(region,
+        delivery: _delivery,
+        cash: lines.every((l) => l.product.vendorId.isEmpty));
     if (!payments.contains(_payment)) {
-      _payment = (_payment ?? '').startsWith('Cash') ? payments.last : null;
+      _payment = (_payment ?? '').startsWith('Cash') &&
+              payments.last.startsWith('Cash')
+          ? payments.last
+          : null;
     }
     final small = GoogleFonts.inter(
         fontSize: 13.5, height: 1.45, color: AppTheme.textMid);
@@ -236,7 +261,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
           const SizedBox(height: 8),
           Text(
               _delivery
-                  ? 'The delivery cost is added when your order is confirmed. You see it in My orders before you pay.'
+                  ? 'The delivery cost is agreed with you by phone or in person.'
                   : 'We tell you where and when to collect once your order is ready.',
               style: small),
           _heading('Your details'),
@@ -286,7 +311,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-              'Nothing is charged now. Once your order is confirmed, My orders shows the amount and how to pay.',
+              'Nothing is charged now. We agree the final price, the payment and the delivery with you by phone or in person, then text you the details.',
               style: small),
           if (_message != null)
             Padding(
@@ -306,7 +331,8 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
             onPressed: lines.isEmpty || tooMany || _sending
                 ? null
                 : () => _order(lines, region),
-            child: Text(_sending ? 'Sending your order…' : 'Place order'),
+            child: Text(
+                _sending ? 'Sending your order…' : 'Send order on WhatsApp'),
           ),
         ]),
       ),
@@ -387,7 +413,7 @@ class FashionOrderedScreen extends StatelessWidget {
                   color: AppTheme.navyDark)),
           const SizedBox(height: 6),
           Text(
-              'We check that everything is ready for you, then confirm your order. Follow every step in My orders.',
+              'Press send in WhatsApp so our team sees your order straight away. We then agree the price, payment and delivery with you by phone or in person. Follow every step in My orders.',
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
                   fontSize: 14.5, height: 1.5, color: AppTheme.textMid)),

@@ -37,6 +37,7 @@ class FashionPhoto extends StatelessWidget {
           color: AppTheme.textMute, size: 30),
     );
     if (url == null || url!.isEmpty) return empty;
+    final shown = width != null && width!.isFinite ? width! : 400;
     return Image.network(url!,
         width: width,
         height: height,
@@ -44,8 +45,7 @@ class FashionPhoto extends StatelessWidget {
         semanticLabel: label,
         excludeFromSemantics: label == null,
         // Decode near the size shown to save memory.
-        cacheWidth:
-            ((width ?? 400) * MediaQuery.devicePixelRatioOf(context)).round(),
+        cacheWidth: (shown * MediaQuery.devicePixelRatioOf(context)).round(),
         frameBuilder: (_, image, frame, __) => frame == null ? empty : image,
         errorBuilder: (_, __, ___) => empty);
   }

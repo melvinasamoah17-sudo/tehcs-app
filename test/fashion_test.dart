@@ -13,6 +13,7 @@ import 'package:tehcs_app/screens/fashion/fashion_product_screen.dart';
 import 'package:tehcs_app/screens/fashion/fashion_seller_screen.dart';
 import 'package:tehcs_app/services/fashion_service.dart';
 import 'package:tehcs_app/services/region_service.dart';
+import 'package:tehcs_app/widgets/tell_customer.dart';
 
 const _dress = FashionProduct(
   name: 'Ankara dress',
@@ -167,13 +168,42 @@ void main() {
       for (final s in steps) {
         final o = await read(id);
         expect(o.next, s);
+        if (s == steps[1]) {
+          // A seller sends nothing before TEHCS has the money.
+          await expectLater(
+              shop.setStatus(o, s),
+              throwsA(isA<FashionException>()
+                  .having((e) => e.message, 'message', contains('payment'))));
+          await shop.setPaid(o, true);
+        }
         await shop.setStatus(o, s);
       }
       final o = await read(id);
       expect([o.next, o.open, o.statusName],
           [null, false, delivery ? 'Delivered' : 'Collected']);
       expect(o.steps.every((s) => o.reached(s) != null), isTrue);
+      expect(o.owedToSeller, isTrue);
+      await shop.setSellerPaid(o, true);
+      expect((await read(id)).owedToSeller, isFalse);
     }
+  });
+
+  test('sellers never get cash, TEHCS does', () async {
+    const cash = (
+      name: 'Efua',
+      phone: '024',
+      delivery: false,
+      address: '',
+      payment: 'Cash on collection',
+      note: ''
+    );
+    await expectLater(
+        shop.placeOrders([line('Curly wig', '', '', 1)], cash, AppRegion.ghana),
+        throwsA(isA<FashionException>()));
+    expect(
+        await shop.placeOrders(
+            [line('Ankara dress', 'M', 'Red', 1)], cash, AppRegion.ghana),
+        hasLength(1));
   });
 
   test('old prices, missing stock and removed products are refused', () async {
@@ -273,6 +303,34 @@ void main() {
     expect(again.count, 0);
   });
 
+  test('the WhatsApp order and the message with what was agreed', () async {
+    final id = (await shop.placeOrders(
+            [line('Ankara dress', 'M', 'Red', 2)], _details, AppRegion.ghana))
+        .single;
+    final o = await read(id);
+    final order = fashionOrderMessage([o]);
+    for (final part in [
+      'New order ${o.ref} for TEHCS Fashion & Style',
+      '• Ankara dress (M, Red) x 2 = GH₵ 500.00',
+      'Total: GH₵ 500.00',
+      'Deliver to: 1 High Street'
+    ]) {
+      expect(order, contains(part));
+    }
+    await shop.setStatus(o, 'confirmed', deliveryFee: 20, agreedPrice: 450);
+    final agreed = await read(id);
+    expect([agreed.itemsTotal, agreed.total], [500, 470]);
+    final text = fashionAgreedMessage(agreed, howToPay: 'MoMo 055 & name');
+    expect(text, contains('Total: GH₵ 470.00\nHow to pay: MoMo 055 & name'));
+    final sms = textUri('024 123-4567', text);
+    expect('$sms', startsWith('sms:0241234567?body=Hello%20Efua'));
+    expect('$sms', contains('%26%20name'));
+    expect('${whatsAppUri('024 123 4567', 'Hi', uk: false)}',
+        'https://wa.me/233241234567?text=Hi');
+    expect(whatsAppNumber('07123 456789', uk: true), '447123456789');
+    expect(whatsAppNumber('+44 7123 456789', uk: false), '447123456789');
+  });
+
   // ── Screens ──
   /// Direct use of the shop inside a screen test needs real time to pass.
   Future<T> real<T>(WidgetTester t, Future<T> Function() work) async =>
@@ -300,9 +358,18 @@ void main() {
   }
 
   testWidgets('choose, order and follow an order', (tester) async {
-    await open(tester, FashionHomeScreen(service: shop, basket: basket));
+    final links = <Uri>[];
+    await open(
+        tester,
+        FashionHomeScreen(
+            service: shop,
+            basket: basket,
+            openLink: (_, l) async {
+              links.add(l);
+              return true;
+            }));
     for (final c in fashionCategories) {
-      expect(find.text(c), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, c), findsOneWidget);
     }
     expect(find.text('GH₵ 250.00'), findsOneWidget);
     await tap(tester, find.text('Shoes and Accessories'));
@@ -311,7 +378,7 @@ void main() {
     expect(find.text('Curly wig'), findsNothing);
     await tap(tester, find.text('Ankara dress'));
 
-    await tap(tester, find.text('Add to basket'));
+    await tap(tester, find.text('Add to cart'));
     expect(find.text('Please choose a size and a colour.'), findsOneWidget);
     await tap(tester, find.widgetWithText(ChoiceChip, 'M'));
     // Blue only comes in L.
@@ -323,12 +390,12 @@ void main() {
     await tap(tester, find.widgetWithText(ChoiceChip, 'Red'));
     expect(find.text('3 in stock'), findsOneWidget);
     await tap(tester, find.byTooltip('One more Ankara dress'));
-    await tap(tester, find.text('Add to basket'));
+    await tap(tester, find.text('Add to cart'));
     expect(basket.count, 2);
-    await tap(tester, find.text('View basket'));
+    await tap(tester, find.text('View cart'));
 
     expect(find.text('Total for items'), findsOneWidget);
-    await tap(tester, find.text('Place order'));
+    await tap(tester, find.text('Send order on WhatsApp'));
     expect(find.text('Please enter your name.'), findsOneWidget);
     expect(find.text('Please choose how to pay.'), findsOneWidget);
     await tester.enterText(
@@ -338,8 +405,11 @@ void main() {
     await tap(tester, find.text('Collect'));
     expect(find.text('Delivery address'), findsNothing);
     await tap(tester, find.text('Cash on collection'));
-    await tap(tester, find.text('Place order'));
+    await tap(tester, find.text('Send order on WhatsApp'));
     expect(find.text('Thank you!'), findsOneWidget);
+    expect(links.single.host, 'wa.me');
+    expect(links.single.queryParameters['text'],
+        contains('Ankara dress (M, Red) x 2 = GH₵ 500.00'));
     expect(basket.count, 0);
 
     await tap(tester, find.text('See my orders'));
@@ -360,23 +430,67 @@ void main() {
                 _details, AppRegion.ghana)))
         .single;
     await open(tester, Scaffold(body: FashionManage(service: shop)));
+    await tap(tester, find.text('How customers pay TEHCS'));
+    await tester.enterText(
+        find.widgetWithText(TextField, 'MTN MoMo (Ghana)'), 'MoMo 024 TEHCS');
+    await tap(tester, find.text('Save'));
     await tap(tester, find.byType(FashionOrderCard));
     await tap(tester, find.text('Confirm this order'));
     await tap(tester, find.text('Confirm order'));
     expect(find.text('Enter the delivery cost.'), findsOneWidget);
-    expect(find.text('Tell the customer how to pay.'), findsOneWidget);
-    await tester.enterText(
-        find.widgetWithText(TextFormField, 'How to pay'), 'MoMo 024 TEHCS');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Delivery cost (GH₵)'), '15');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Agreed price for the items (GH₵)'),
+        '240');
     await tap(tester, find.text('Confirm order'));
-    expect(find.text('GH₵ 265.00'), findsOneWidget);
+    expect(find.text('Now tell Efua:'), findsOneWidget);
+    expect(find.textContaining('How to pay: MoMo 024 TEHCS'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+    expect(find.text('GH₵ 255.00'), findsOneWidget);
     expect(find.text('MoMo 024 TEHCS'), findsOneWidget);
     await tap(tester, find.text('Mark as paid'));
     await tap(tester, find.text('Mark as “Packed”'));
     final o = await real(tester, () => read(id));
     expect([o.status, o.paid, o.deliveryFee], ['packed', true, 15]);
-    expect(await real(tester, () => shop.lastPayInfo(o)), 'MoMo 024 TEHCS');
+  });
+
+  testWidgets('a seller cannot touch the payment', (tester) async {
+    final id = (await real(
+            tester,
+            () => shop.placeOrders(
+                [line('Curly wig', '', '', 1)], _details, AppRegion.ghana)))
+        .single;
+    await real(
+        tester, () => shop.savePayDetails({'GHS MTN MoMo': 'MoMo 055 TEHCS'}));
+    user = 'ama';
+    const ama =
+        FashionVendor(id: 'ama', shopName: 'Ama Styles', status: 'approved');
+    await open(tester, Scaffold(body: FashionManage(service: shop, shop: ama)));
+    expect(find.text('How customers pay TEHCS'), findsNothing);
+    await tap(tester, find.byType(FashionOrderCard));
+    await tap(tester, find.text('Confirm this order'));
+    expect(find.text('How to pay TEHCS'), findsNothing);
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Delivery cost (GH₵)'), '10');
+    await tap(tester, find.text('Confirm order'));
+    expect(find.text('Mark as paid'), findsNothing);
+    expect(find.textContaining('do not send anything yet'), findsOneWidget);
+    final next = find.widgetWithText(FilledButton, 'Mark as “Packed”');
+    expect(tester.widget<FilledButton>(next).onPressed, isNull);
+    await real(tester, () async => shop.setPaid(await read(id), true));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(next).onPressed, isNotNull);
+
+    // The customer sees how to pay TEHCS, without anyone typing it again.
+    await real(tester, () async => shop.setPaid(await read(id), false));
+    await tester.pumpWidget(const SizedBox());
+    await open(
+        tester,
+        FashionOrderScreen(
+            order: await real(tester, () => read(id)), service: shop));
+    expect(find.text('MoMo 055 TEHCS'), findsOneWidget);
   });
 
   testWidgets('a product is added, edited, hidden and deleted', (tester) async {
@@ -484,6 +598,7 @@ void main() {
       (FashionSellerScreen(service: shop), true),
       (Scaffold(body: FashionManage(service: shop)), false),
       (FashionConfirmDialog(order: order), false),
+      (FashionPayDetails(service: shop), true),
     ]) {
       await tester.pumpWidget(const SizedBox());
       await open(tester, page, size: size, scale: 1.6);

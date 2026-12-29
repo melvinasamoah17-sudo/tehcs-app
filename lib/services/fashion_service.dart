@@ -205,7 +205,13 @@ class FashionOrder {
   final List<FashionItem> items;
   final double itemsTotal;
   final double? deliveryFee;
+
+  /// What the items cost after talking to the customer, when it differs.
+  final double? agreedPrice;
   final bool delivery, paid;
+
+  /// TEHCS has passed the money on to the seller.
+  final bool sellerPaid;
   final List<({String status, DateTime? at})> history;
   final DateTime? createdAt;
 
@@ -228,17 +234,25 @@ class FashionOrder {
     required this.items,
     required this.itemsTotal,
     this.deliveryFee,
+    this.agreedPrice,
     this.paid = false,
+    this.sellerPaid = false,
     this.history = const [],
     this.createdAt,
   });
 
-  double get total => itemsTotal + (deliveryFee ?? 0);
+  double get itemsPrice => agreedPrice ?? itemsTotal;
+  double get total => itemsPrice + (deliveryFee ?? 0);
   List<String> get steps => delivery ? _deliverySteps : _collectionSteps;
   bool get open => status != 'completed' && status != 'cancelled';
   bool get stockTaken => history.any((h) => h.status == 'confirmed');
   String get statusName => fashionStatus(status, delivery: delivery);
   int get count => items.fold(0, (a, i) => a + i.qty);
+  bool get fromSeller => vendorId.isNotEmpty;
+
+  /// Money TEHCS received for a finished order and still has to pass on.
+  bool get owedToSeller =>
+      fromSeller && paid && !sellerPaid && status == 'completed';
 
   /// The step after this one, or null when the order has finished.
   String? get next {
@@ -273,7 +287,9 @@ class FashionOrder {
         items: _maps(d['items']).map(FashionItem.fromMap).toList(),
         itemsTotal: (d['itemsTotal'] as num?)?.toDouble() ?? 0,
         deliveryFee: (d['deliveryFee'] as num?)?.toDouble(),
+        agreedPrice: (d['agreedPrice'] as num?)?.toDouble(),
         paid: d['paid'] == true,
+        sellerPaid: d['sellerPaid'] == true,
         history: [
           for (final h in _maps(d['history']))
             (status: _text(h['status']), at: _date(h['at']))
@@ -465,6 +481,12 @@ class FashionService {
                 price: price,
                 qty: l.qty));
           }
+          // Cash would go to the seller. TEHCS receives every payment first.
+          if (c.payment.startsWith('Cash') &&
+              bySeller.keys.any((v) => v.isNotEmpty)) {
+            throw const FashionException(
+                'Please choose mobile money or a bank transfer for these items.');
+          }
           final ids = <String>[];
           for (final MapEntry(key: vendorId, value: items)
               in bySeller.entries) {
@@ -527,10 +549,17 @@ class FashionService {
       .snapshots()
       .map((d) => d.exists ? FashionOrder.fromMap(d.id, d.data()!) : null);
 
+  /// The order as it is now, read once.
+  Future<FashionOrder?> orderNow(String id) => _try(() async {
+        final d = await _orders.doc(id).get().timeout(_patience);
+        return d.exists ? FashionOrder.fromMap(d.id, d.data()!) : null;
+      });
+  static const _patience = Duration(seconds: 10);
+
   /// Moves an order on, or cancels it. Confirming takes the items out of
   /// stock; cancelling after that puts them back.
   Future<void> setStatus(FashionOrder order, String status,
-          {double? deliveryFee, String? payInfo}) =>
+          {double? deliveryFee, double? agreedPrice, String? payInfo}) =>
       _try(() => _db.runTransaction((tx) async {
             final ref = _orders.doc(order.id);
             final snap = await tx.get(ref);
@@ -545,6 +574,13 @@ class FashionService {
             if (status != now.next && !(status == 'cancelled' && now.open)) {
               throw const FashionException('This step is not possible now.');
             }
+            if (now.fromSeller &&
+                !now.paid &&
+                status != 'confirmed' &&
+                status != 'cancelled') {
+              throw const FashionException(
+                  'Please wait: TEHCS has not received the payment for this order yet.');
+            }
             final take = status == 'confirmed';
             if (take || (status == 'cancelled' && now.stockTaken)) {
               await _moveStock(tx, now, take: take);
@@ -556,6 +592,7 @@ class FashionService {
               ]),
               'updatedAt': FieldValue.serverTimestamp(),
               if (deliveryFee != null) 'deliveryFee': deliveryFee,
+              if (agreedPrice != null) 'agreedPrice': agreedPrice,
               if (payInfo != null) 'payInfo': payInfo,
             });
           }));
@@ -620,16 +657,41 @@ class FashionService {
         return out;
       });
 
+  /// The price, delivery cost and way to pay agreed by phone or in person.
+  Future<void> saveAgreement(FashionOrder o,
+          {double? deliveryFee, double? agreedPrice, String? payInfo}) =>
+      _try(() => _orders.doc(o.id).update({
+            if (deliveryFee != null) 'deliveryFee': deliveryFee,
+            if (agreedPrice != null) 'agreedPrice': agreedPrice,
+            if (payInfo != null) 'payInfo': payInfo,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }));
+
   Future<void> setPaid(FashionOrder o, bool paid) => _try(() => _orders
       .doc(o.id)
       .update({'paid': paid, 'updatedAt': FieldValue.serverTimestamp()}));
 
-  // The payment details a seller typed last, so they needn't type them again.
-  String _payKey(FashionOrder o) => 'fashion_pay_${uid}_${o.payment}';
-  Future<String> lastPayInfo(FashionOrder o) async =>
-      (await SharedPreferences.getInstance()).getString(_payKey(o)) ?? '';
-  Future<void> rememberPayInfo(FashionOrder o, String text) async =>
-      (await SharedPreferences.getInstance()).setString(_payKey(o), text);
+  Future<void> setSellerPaid(FashionOrder o, bool paid) => _try(() => _orders
+      .doc(o.id)
+      .update({'sellerPaid': paid, 'updatedAt': FieldValue.serverTimestamp()}));
+
+  // All money comes to TEHCS first. How customers pay TEHCS, for example 'GHS MTN MoMo': 'number and name'.
+  DocumentReference<Map<String, dynamic>> get _payDetails =>
+      _db.collection('fashion_settings').doc('payments');
+  static String payDetailsKey(String currency, String payment) =>
+      '$currency $payment';
+  static Map<String, String> _details(
+          DocumentSnapshot<Map<String, dynamic>> d) =>
+      {
+        for (final e in (d.data() ?? const {}).entries)
+          if (_text(e.value).isNotEmpty) e.key: _text(e.value)
+      };
+  Stream<Map<String, String>> payDetails() =>
+      _payDetails.snapshots().map(_details);
+  Future<Map<String, String>> payDetailsNow() =>
+      _try(() async => _details(await _payDetails.get()));
+  Future<void> savePayDetails(Map<String, String> details) =>
+      _try(() => _payDetails.set(details));
 
   // ── Managing products ──
 
@@ -734,6 +796,38 @@ class FashionService {
     await _vendors.doc(uid).delete();
   }
 }
+
+/// The WhatsApp message with a new order, like the one of the store.
+String fashionOrderMessage(List<FashionOrder> orders) {
+  final o = orders.first;
+  return [
+    'New order ${orders.map((o) => o.ref).join(', ')} for TEHCS Fashion & Style',
+    '',
+    for (final order in orders)
+      for (final i in order.items)
+        '• ${[i.name, if (i.details.isNotEmpty) '(${i.details})'].join(' ')}'
+            ' x ${i.qty} = ${fashionMoney(i.price * i.qty, order.currency)}',
+    '',
+    'Total: ${fashionMoney(orders.fold(0.0, (a, o) => a + o.itemsTotal), o.currency)}',
+    'Payment: ${o.payment}',
+    '',
+    'Name: ${o.customerName}',
+    'Phone: ${o.phone}',
+    o.delivery ? 'Deliver to: ${o.address}' : 'The customer will collect it',
+    if (o.note.isNotEmpty) 'Note: ${o.note}',
+  ].join('\n');
+}
+
+/// What staff call or text to the customer once everything is agreed.
+String fashionAgreedMessage(FashionOrder o, {String howToPay = ''}) => [
+      'Hello ${o.customerName}, this is TEHCS about your order ${o.ref}.',
+      'Items: ${fashionMoney(o.itemsPrice, o.currency)}',
+      if (o.delivery)
+        'Delivery: ${o.deliveryFee == 0 ? 'free' : fashionMoney(o.deliveryFee ?? 0, o.currency)}',
+      'Total: ${fashionMoney(o.total, o.currency)}',
+      if (howToPay.isNotEmpty) 'How to pay: $howToPay',
+      'Thank you.',
+    ].join('\n');
 
 /// The customer's basket, kept on this phone.
 class FashionBasket extends ChangeNotifier {

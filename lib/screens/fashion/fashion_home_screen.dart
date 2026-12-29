@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../services/fashion_service.dart';
 import '../../services/region_service.dart';
 import '../../theme/app_theme.dart';
+import '../store/store_screen.dart' show openStoreWhatsApp;
 import 'fashion_basket_screen.dart';
 import 'fashion_orders_screen.dart';
 import 'fashion_product_screen.dart';
@@ -28,13 +29,15 @@ class FashionHomeScreen extends StatefulWidget {
   /// Set when shown as a tab of the Categories page: no title bar, and the
   /// page's own search box is used.
   final String? tabSearch;
+  final Future<bool> Function(BuildContext, Uri) openLink;
   const FashionHomeScreen(
       {super.key,
       this.service,
       this.basket,
       this.category,
       this.search = '',
-      this.tabSearch});
+      this.tabSearch,
+      this.openLink = openStoreWhatsApp});
 
   @override
   State<FashionHomeScreen> createState() => _FashionHomeScreenState();
@@ -77,8 +80,8 @@ class _FashionHomeScreenState extends State<FashionHomeScreen> {
   void _push(Widget page) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => page));
 
-  void _openBasket() =>
-      _push(FashionBasketScreen(service: _service, basket: _basket));
+  void _openBasket() => _push(FashionBasketScreen(
+      service: _service, basket: _basket, openLink: widget.openLink));
 
   List<FashionProduct> _shown(List<FashionProduct> all, AppRegion region) {
     final words = (widget.tabSearch ?? _search.text)
@@ -106,13 +109,13 @@ class _FashionHomeScreenState extends State<FashionHomeScreen> {
             backgroundColor: AppTheme.white,
             appBar: fashionBar('Fashion & Style', actions: [
               IconButton(
-                tooltip: 'Your basket, ${_basket.count} items',
+                tooltip: 'Cart, ${_basket.count} items',
                 onPressed: _openBasket,
                 icon: Badge(
                     isLabelVisible: _basket.count > 0,
                     label: Text('${_basket.count}'),
                     backgroundColor: kFashionColor,
-                    child: const Icon(Icons.shopping_bag_outlined)),
+                    child: const Icon(Icons.shopping_cart_outlined)),
               ),
               const SizedBox(width: 6),
             ]),
@@ -127,7 +130,11 @@ class _FashionHomeScreenState extends State<FashionHomeScreen> {
     final shown = _shown(all ?? const [], region);
     final searching = (widget.tabSearch ?? _search.text).trim().isNotEmpty ||
         _category != null;
-    final scaler = MediaQuery.textScalerOf(context);
+    final scale =
+        MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0).toDouble();
+    final width = MediaQuery.sizeOf(context).width;
+    final columns = (width ~/ 200).clamp(2, 5);
+    final cardWidth = (width - 32 - 12 * (columns - 1)) / columns;
     return CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
@@ -142,7 +149,7 @@ class _FashionHomeScreenState extends State<FashionHomeScreen> {
                 textInputAction: TextInputAction.search,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  hintText: 'Search clothes, shoes, wigs…',
+                  hintText: 'Search products',
                   prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: _search.text.isEmpty
                       ? null
@@ -154,26 +161,7 @@ class _FashionHomeScreenState extends State<FashionHomeScreen> {
               ),
             ),
           ),
-        SliverToBoxAdapter(child: _heading('Shop by category')),
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 200,
-                mainAxisExtent: 34 + scaler.scale(36),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10),
-            delegate: SliverChildListDelegate(
-                [for (final c in fashionCategories) _categoryTile(c)]),
-          ),
-        ),
-        SliverToBoxAdapter(
-            child: _heading(_category ?? 'New in',
-                action: _category == null
-                    ? null
-                    : TextButton(
-                        onPressed: () => setState(() => _category = null),
-                        child: const Text('Show all')))),
+        SliverToBoxAdapter(child: _chips()),
         if (_error != null && all == null)
           SliverToBoxAdapter(
               child: FashionMessage(Icons.cloud_off_rounded, _error!,
@@ -195,13 +183,13 @@ class _FashionHomeScreenState extends State<FashionHomeScreen> {
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 230,
-                  mainAxisExtent: 200 + scaler.scale(88),
-                  mainAxisSpacing: 14,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  mainAxisExtent: cardWidth * .95 + 68 + 82 * scale,
+                  mainAxisSpacing: 12,
                   crossAxisSpacing: 12),
               delegate: SliverChildBuilderDelegate(
-                  (_, i) => _card(shown[i], region),
+                  (_, i) => _card(shown[i], region, cardWidth * .95),
                   childCount: shown.length),
             ),
           ),
@@ -275,8 +263,8 @@ class _FashionHomeScreenState extends State<FashionHomeScreen> {
       color: const Color(0xFFFDF2F8),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         button(
-            Icons.shopping_bag_outlined,
-            _basket.count == 0 ? 'Basket' : 'Basket (${_basket.count})',
+            Icons.shopping_cart_outlined,
+            _basket.count == 0 ? 'Cart' : 'Cart (${_basket.count})',
             _openBasket),
         button(Icons.receipt_long_outlined, 'My orders',
             () => _push(FashionOrdersScreen(service: _service))),
@@ -286,92 +274,58 @@ class _FashionHomeScreenState extends State<FashionHomeScreen> {
     );
   }
 
-  Widget _heading(String text, {Widget? action}) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 8, 10),
+  Widget _chips() => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
         child: Row(children: [
-          Expanded(
-            child: Text(text,
-                style: GoogleFonts.poppins(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.navyDark)),
-          ),
-          if (action != null) action,
+          for (final c in [null, ...fashionCategories])
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                avatar: c == null
+                    ? null
+                    : Icon(fashionCategoryIcon(c),
+                        size: 18,
+                        color: c == _category ? Colors.white : kFashionColor),
+                label: Text(c ?? 'All'),
+                selected: c == _category,
+                showCheckmark: false,
+                selectedColor: kFashionColor,
+                backgroundColor: AppTheme.light,
+                side: BorderSide.none,
+                labelStyle: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: c == _category ? Colors.white : AppTheme.navyDark),
+                onSelected: (_) => setState(() => _category = c),
+              ),
+            ),
         ]),
       );
 
-  Widget _categoryTile(String c) {
-    final on = _category == c;
-    return Semantics(
-      selected: on,
-      button: true,
-      child: Material(
-        color: on ? kFashionColor : AppTheme.light,
-        borderRadius: BorderRadius.circular(12),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => setState(() => _category = on ? null : c),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(children: [
-              Icon(fashionCategoryIcon(c),
-                  size: 24, color: on ? Colors.white : kFashionColor),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(c,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        height: 1.25,
-                        fontWeight: FontWeight.w600,
-                        color: on ? Colors.white : AppTheme.navyDark)),
-              ),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
+  void _open(FashionProduct p) => _push(FashionProductScreen(
+      product: p,
+      service: _service,
+      basket: _basket,
+      openLink: widget.openLink));
 
-  Widget _card(FashionProduct p, AppRegion region) => Material(
+  /// The same card as in the Twitchempire Store.
+  Widget _card(FashionProduct p, AppRegion region, double photoHeight) =>
+      Material(
         color: AppTheme.white,
-        borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: AppTheme.border)),
         child: InkWell(
-          onTap: () => _push(FashionProductScreen(
-              product: p, service: _service, basket: _basket)),
+          onTap: () => _open(p),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FashionPhoto(p.images.firstOrNull,
+                width: double.infinity, height: photoHeight),
             Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: Stack(fit: StackFit.expand, children: [
-                  FashionPhoto(p.images.firstOrNull),
-                  if (p.soldOut)
-                    Positioned(
-                      left: 8,
-                      top: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                            color: AppTheme.navyDark,
-                            borderRadius: BorderRadius.circular(100)),
-                        child: Text('Sold out',
-                            style: GoogleFonts.poppins(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white)),
-                      ),
-                    ),
-                ]),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-              child: SizedBox(
-                height: MediaQuery.textScalerOf(context).scale(80),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 6, 6),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -379,7 +333,7 @@ class _FashionHomeScreenState extends State<FashionHomeScreen> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(
-                              fontSize: 13.5,
+                              fontSize: 14,
                               height: 1.25,
                               fontWeight: FontWeight.w600,
                               color: AppTheme.navyDark)),
@@ -388,17 +342,61 @@ class _FashionHomeScreenState extends State<FashionHomeScreen> {
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(
                               fontSize: 12, color: AppTheme.textMid)),
+                      const SizedBox(height: 2),
                       Text(fashionPrice(p, region),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(
-                              fontSize: 14.5,
+                              fontSize: 15,
                               fontWeight: FontWeight.w700,
-                              color: kFashionColor)),
+                              color: AppTheme.navyDark)),
+                      const Spacer(),
+                      SizedBox(
+                        height: 48,
+                        child: Align(
+                            alignment: Alignment.centerRight,
+                            child: _action(p, region)),
+                      ),
                     ]),
               ),
             ),
           ]),
         ),
       );
+
+  Widget _action(FashionProduct p, AppRegion region) {
+    if (p.soldOut) {
+      return Text('Sold out',
+          style: GoogleFonts.inter(
+              fontWeight: FontWeight.w600, color: AppTheme.red));
+    }
+    if (p.priceIn(region) == null) {
+      return TextButton(onPressed: () => _open(p), child: const Text('Ask us'));
+    }
+    if (p.variants.length > 1) {
+      return TextButton(
+          onPressed: () => _open(p),
+          child: const FittedBox(
+              fit: BoxFit.scaleDown, child: Text('Choose size')));
+    }
+    final v = p.variants.single;
+    final quantity = _basket.quantityOf(p, v);
+    if (quantity > 0) {
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        child: FashionStepper(
+            name: p.name,
+            quantity: quantity,
+            max: v.max,
+            onChanged: (q) => _basket.set(p, v, q)),
+      );
+    }
+    return IconButton.filled(
+      tooltip: 'Add ${p.name} to cart',
+      style: IconButton.styleFrom(
+          backgroundColor: AppTheme.navyDark, foregroundColor: Colors.white),
+      onPressed: () => _basket.set(p, v, 1),
+      icon: const Icon(Icons.add_shopping_cart_rounded, size: 20),
+    );
+  }
 }

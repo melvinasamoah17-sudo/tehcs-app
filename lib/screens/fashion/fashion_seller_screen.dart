@@ -88,7 +88,7 @@ class _FashionSellerScreenState extends State<FashionSellerScreen> {
                   color: AppTheme.navyDark)),
           const SizedBox(height: 8),
           Text(
-              'Tell us about your shop. We check every seller before they start. Once approved, you add products, set your prices and look after your own orders.',
+              'Tell us about your shop. We check every seller before they start. Once approved, you add products, set your prices and prepare your own orders. Customers pay TEHCS, and TEHCS pays you after the order is finished.',
               style: GoogleFonts.inter(
                   fontSize: 14.5, height: 1.5, color: AppTheme.textMid)),
           const SizedBox(height: 20),

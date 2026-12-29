@@ -3,7 +3,9 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/fashion_service.dart';
 import '../../services/region_service.dart';
+import '../../services/store_service.dart';
 import '../../theme/app_theme.dart';
+import '../store/store_screen.dart';
 import 'fashion_basket_screen.dart';
 import 'fashion_widgets.dart';
 
@@ -12,11 +14,13 @@ class FashionProductScreen extends StatefulWidget {
   final FashionProduct product;
   final FashionService service;
   final FashionBasket basket;
+  final Future<bool> Function(BuildContext, Uri) openLink;
   const FashionProductScreen(
       {super.key,
       required this.product,
       required this.service,
-      required this.basket});
+      required this.basket,
+      this.openLink = openStoreWhatsApp});
 
   @override
   State<FashionProductScreen> createState() => _FashionProductScreenState();
@@ -59,10 +63,21 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
     widget.basket.set(_p, v, want);
     messenger.showSnackBar(SnackBar(
       content: Text(want > v.max
-          ? 'Your basket now has all ${v.max} we can sell you.'
-          : 'Added to your basket.'),
-      action: SnackBarAction(label: 'View basket', onPressed: _openBasket),
+          ? 'Your cart now has all ${v.max} we can sell you.'
+          : 'Added to your cart.'),
+      action: SnackBarAction(label: 'View cart', onPressed: _openBasket),
     ));
+  }
+
+  void _ask() {
+    final region = RegionService.current;
+    widget.openLink(
+        context,
+        storeWhatsApp(
+            region,
+            _p.priceIn(region) == null
+                ? 'Hello, what is the price of ${_p.name} in TEHCS Fashion & Style?'
+                : 'Hello, I have a question about ${_p.name} in TEHCS Fashion & Style.'));
   }
 
   void _openBasket() {
@@ -71,7 +86,9 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
         context,
         MaterialPageRoute(
             builder: (_) => FashionBasketScreen(
-                service: widget.service, basket: widget.basket)));
+                service: widget.service,
+                basket: widget.basket,
+                openLink: widget.openLink)));
   }
 
   @override
@@ -125,6 +142,14 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
                     color: _p.soldOut || (chosen?.soldOut ?? false)
                         ? AppTheme.red
                         : const Color(0xFF15803D))),
+            if (price != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                    onPressed: _ask,
+                    icon: const Icon(Icons.chat_outlined, size: 19),
+                    label: const Text('Ask on WhatsApp')),
+              ),
             if (_p.description.isNotEmpty) ...[
               _label('About this item'),
               Text(_p.description,
@@ -140,9 +165,9 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
           child: price == null
               ? FilledButton.icon(
                   style: fashionButton(),
-                  onPressed: () => fashionChat(context),
+                  onPressed: _ask,
                   icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
-                  label: const Text('Ask TEHCS for a price'))
+                  label: const Text('Ask for the price on WhatsApp'))
               : Row(children: [
                   FashionStepper(
                       name: _p.name,
@@ -156,7 +181,7 @@ class _FashionProductScreenState extends State<FashionProductScreen> {
                         style: fashionButton(),
                         onPressed:
                             canBuy && !(chosen?.soldOut ?? false) ? _add : null,
-                        child: Text(_p.soldOut ? 'Sold out' : 'Add to basket',
+                        child: Text(_p.soldOut ? 'Sold out' : 'Add to cart',
                             textAlign: TextAlign.center)),
                   ),
                 ]),
