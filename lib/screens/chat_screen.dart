@@ -548,6 +548,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         fontSize: 14,
                         color: Dash.textMute,
                         fontWeight: FontWeight.w300),
+                    filled: false, // the rounded box around it has the colour
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,

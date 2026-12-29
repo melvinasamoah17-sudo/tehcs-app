@@ -281,7 +281,8 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
               if (_results != null) _resultList(),
             ]),
           ),
-          _bottom(),
+          // While choosing a result, the old spot can't be used by mistake.
+          if (_results == null) _bottom(),
         ]),
       );
 

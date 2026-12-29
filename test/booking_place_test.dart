@@ -196,6 +196,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         expect(asked.last.queryParameters['countrycodes'], 'gh');
+        expect(find.text('Use this location'), findsNothing);
         await tester.tap(find.text('Osu Castle, Accra'));
         await tester.pump();
         await tester.tap(find.text('Use this location'));
