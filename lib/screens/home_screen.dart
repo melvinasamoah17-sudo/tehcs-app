@@ -1456,8 +1456,13 @@ class _Slide {
   /// Null for posters, which already carry their own wording.
   final String? headline;
   final Alignment alignment;
+
+  /// Moves a person in the middle of the picture out from under the headline.
+  final bool toRight;
   const _Slide(this.image, this.division,
-      {this.headline, this.alignment = Alignment.topCenter});
+      {this.headline,
+      this.alignment = Alignment.topCenter,
+      this.toRight = false});
 }
 
 class _AdCarousel extends StatefulWidget {
@@ -1470,14 +1475,21 @@ class _AdCarousel extends StatefulWidget {
 class _AdCarouselState extends State<_AdCarousel> {
   static const _slides = [
     _Slide('assets/images/ad_5.jpg', 'cleaning',
-        headline: 'Homes, offices\nand windows', alignment: Alignment(0, -.75)),
+        headline: 'Homes, offices\nand windows',
+        alignment: Alignment(0, -.95),
+        toRight: true),
     _Slide('assets/images/laundry.jpg', 'laundry'),
     _Slide('assets/images/delivery.jpg', 'delivery'),
     _Slide('assets/images/delivery_moving.jpg', 'delivery'),
     _Slide('assets/images/ad_3.jpg', 'homecare',
-        headline: 'Personal and\nsenior care', alignment: Alignment(0, -.65)),
+        headline: 'Personal and\nsenior care',
+        alignment: Alignment(0, -.75),
+        toRight: true),
     _Slide('assets/images/ad_6.jpg', 'homecare'),
-    _Slide('assets/images/medical_poster.jpg', 'medical'),
+    _Slide('assets/images/services/nurse.jpg', 'medical',
+        headline: 'Nursing and\nmedical support',
+        alignment: Alignment(0, -.8),
+        toRight: true),
     _Slide('assets/images/medical_team_poster.jpg', 'medical',
         headline: 'Doctors, nurses\nand therapists',
         alignment: Alignment(0, -.85)),
@@ -1489,7 +1501,9 @@ class _AdCarouselState extends State<_AdCarousel> {
     _Slide('assets/images/construction_poster.jpg', 'construction',
         headline: 'Building and\nrenovation', alignment: Alignment(0, -.65)),
     _Slide('assets/images/ad_1.jpg', 'construction',
-        headline: 'Repairs around\nthe home', alignment: Alignment(0, -.65)),
+        headline: 'Repairs around\nthe home',
+        alignment: Alignment(0, -.75),
+        toRight: true),
     _Slide('assets/images/ad_8.jpg', 'construction'),
     _Slide('assets/images/fashion.jpg', 'fashion',
         headline: 'TEHCS Fashion\n& Style', alignment: Alignment.center),
@@ -1566,16 +1580,34 @@ class _AdCarouselState extends State<_AdCarousel> {
         child: GestureDetector(
           onTap: () => widget.onOpen(s.division),
           child: Stack(fit: StackFit.expand, children: [
-            Image.asset(s.image,
-                fit: BoxFit.cover,
-                alignment: s.alignment,
-                excludeFromSemantics: true),
+            if (s.toRight) const ColoredBox(color: AppTheme.navyDark),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FractionallySizedBox(
+                widthFactor: s.toRight ? .68 : 1,
+                heightFactor: 1,
+                child: Image.asset(s.image,
+                    fit: BoxFit.cover,
+                    alignment: s.alignment,
+                    excludeFromSemantics: true),
+              ),
+            ),
             if (s.headline != null) ...[
-              const DecoratedBox(
+              DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [Color(0xE6101D3F), Color(0x99101D3F), Color(0x00101D3F)],
-                    stops: [0, .5, .85],
+                    colors: s.toRight
+                        ? const [
+                            AppTheme.navyDark,
+                            AppTheme.navyDark,
+                            Color(0x00101D3F)
+                          ]
+                        : const [
+                            Color(0xE6101D3F),
+                            Color(0x99101D3F),
+                            Color(0x00101D3F)
+                          ],
+                    stops: s.toRight ? const [0, .33, .6] : const [0, .5, .85],
                   ),
                 ),
               ),
