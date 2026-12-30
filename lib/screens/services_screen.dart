@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/added_services.dart';
 import '../theme/app_theme.dart';
 import '../theme/dash_theme.dart';
+import 'beauty/beauty_home_screen.dart';
 import 'booking_screen.dart';
 import 'delivery/delivery_home_screen.dart';
 import 'fashion/fashion_home_screen.dart';
@@ -51,6 +52,7 @@ class _ServicesScreenState extends State<ServicesScreen>
     'Cleaning',
     'Laundry',
     'Delivery',
+    'Beauty Care',
     'Home Care',
     'Medical',
     'Non-Medical',
@@ -135,10 +137,11 @@ class _ServicesScreenState extends State<ServicesScreen>
             'Scheduled cleaning services for homes, offices, businesses and other premises.',
         duration: 'Contract'),
 
-    // ── LAUNDRY, DELIVERY ──
+    // ── LAUNDRY, DELIVERY, BEAUTY ──
     for (final (cat, list) in [
       ('Laundry', laundryServices),
-      ('Delivery', deliveryServices)
+      ('Delivery', deliveryServices),
+      ('Beauty Care', beautyServices)
     ])
       for (final s in list)
         _Service(
@@ -651,6 +654,43 @@ class _ServicesScreenState extends State<ServicesScreen>
         vanServices.map((s) => s['name']).join('|')
       ],
     ],
+    'Beauty Care': [
+      [
+        'Hairdressing',
+        '💇🏾‍♀️',
+        0xFF9B2193,
+        'Braids, weaves, wigs and natural hair, styled at home.',
+        hairServices.map((s) => s['name']).join('|')
+      ],
+      [
+        'Barbering',
+        '💈',
+        0xFF1B2B5E,
+        'Haircuts, beard trimming and shaving.',
+        barberServices.map((s) => s['name']).join('|')
+      ],
+      [
+        'Makeup',
+        '💄',
+        0xFFB4235A,
+        'Bridal, birthday, party and everyday makeup.',
+        makeupServices.map((s) => s['name']).join('|')
+      ],
+      [
+        'Nail Care',
+        '💅🏾',
+        0xFF6C4BB5,
+        'Manicures, pedicures and nail extensions.',
+        nailServices.map((s) => s['name']).join('|')
+      ],
+      [
+        'Beauty Treatments',
+        '🌸',
+        0xFF00707F,
+        'Facials and selected home beauty treatments.',
+        treatmentServices.map((s) => s['name']).join('|')
+      ],
+    ],
     'Home Care': [
       [
         'Personal & Senior Care',
@@ -809,6 +849,7 @@ class _ServicesScreenState extends State<ServicesScreen>
         'Cleaning' => const Color(0xFF2980B9),
         'Laundry' => kLaundryColor,
         'Delivery' => kDeliveryColor,
+        'Beauty Care' => kBeautyColor,
         'Medical' => const Color(0xFF0B4F9C),
         'Home Care' => AppTheme.red,
         'Construction' => const Color(0xFF27AE60),
@@ -819,6 +860,7 @@ class _ServicesScreenState extends State<ServicesScreen>
         'Cleaning' => Icons.cleaning_services,
         'Laundry' => Icons.local_laundry_service,
         'Delivery' => Icons.local_shipping,
+        'Beauty Care' => Icons.face_retouching_natural,
         'Medical' => Icons.medical_services,
         'Home Care' => Icons.favorite,
         'Construction' => Icons.construction,
@@ -997,6 +1039,7 @@ class _ServicesScreenState extends State<ServicesScreen>
                 (cat == 'Cleaning' ||
                     cat == 'Laundry' ||
                     cat == 'Delivery' ||
+                    cat == 'Beauty Care' ||
                     cat == 'Home Care' ||
                     cat == 'Medical' ||
                     cat == 'Construction')) {
@@ -1034,6 +1077,7 @@ class _ServicesScreenState extends State<ServicesScreen>
                     icon: switch (items[i].cat) {
                       'Laundry' => laundryServiceIcon(items[i].name),
                       'Delivery' => deliveryServiceIcon(items[i].name),
+                      'Beauty Care' => beautyServiceIcon(items[i].name),
                       _ => _serviceIcon(items[i].name),
                     },
                     catColor: _catColor(items[i].cat),

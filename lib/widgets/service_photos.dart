@@ -14,6 +14,15 @@ const _photos = {
   'After-Builders Cleaning': 'after_builders',
   // Laundry
   'Wash & Dry': 'towels',
+  // Beauty Care
+  'Braiding': 'braiding',
+  'Natural Hair Styling': 'natural_hair',
+  'Haircut': 'haircut',
+  'Beard Trimming': 'barbering',
+  'Bridal Makeup': 'makeup',
+  'Everyday Makeup': 'everyday_makeup',
+  'Manicure': 'nails',
+  'Facial & Skincare': 'facial',
   // Home Care
   'Personal Care': 'personal_care',
   'Senior Care': 'companion',

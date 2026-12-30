@@ -379,9 +379,11 @@ class _BookingScreenState extends State<BookingScreen> {
             maxLines: 3,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(
-              hintText: _laundry
-                  ? 'How many bags, stains to treat, when you need it back...'
-                  : 'Any specific details about your needs...',
+              hintText: switch (widget.category) {
+                'Laundry' => 'How many bags, stains to treat, when you need it back...',
+                'Beauty Care' => 'The style you want, how many people, any skin allergies...',
+                _ => 'Any specific details about your needs...',
+              },
               prefixIcon: const Padding(
                 padding: EdgeInsets.only(bottom: 44),
                 child: Icon(Icons.notes_outlined, size: 20),

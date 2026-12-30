@@ -6,6 +6,7 @@ import 'package:tehcs_app/screens/cleaning/cleaning_home_screen.dart';
 import 'package:tehcs_app/screens/construction/construction_home_screen.dart';
 import 'package:tehcs_app/screens/delivery/delivery_home_screen.dart';
 import 'package:tehcs_app/screens/homecare/homecare_home_screen.dart';
+import 'package:tehcs_app/screens/beauty/beauty_home_screen.dart';
 import 'package:tehcs_app/screens/laundry/laundry_home_screen.dart';
 import 'package:tehcs_app/screens/services_screen.dart';
 import 'package:tehcs_app/services/added_services.dart';
@@ -62,6 +63,7 @@ void main() {
     (const HomecareHomeScreen(), 'Home Care'),
     (const LaundryHomeScreen(), 'Laundry'),
     (const DeliveryHomeScreen(), 'Delivery'),
+    (const BeautyHomeScreen(), 'Beauty Care'),
     (const ConstructionHomeScreen(), 'Construction'),
   ]) {
     testWidgets('$category page shows one added while it is open',

@@ -9,6 +9,7 @@ import '../theme/dash_theme.dart';
 import '../models/booking.dart';
 import 'booking_screen.dart';
 import 'delivery/delivery_home_screen.dart';
+import 'beauty/beauty_home_screen.dart';
 import 'laundry/laundry_home_screen.dart';
 import '../widgets/animations.dart';
 import '../services/added_services.dart';
@@ -173,6 +174,7 @@ class _BookingsScreenState extends State<BookingsScreen>
         'Cleaning' => Icons.cleaning_services,
         'Laundry' => Icons.local_laundry_service,
         'Delivery' => Icons.local_shipping,
+        'Beauty Care' => Icons.face_retouching_natural,
         'Home Care' => Icons.favorite,
         'Construction' => Icons.construction,
         _ => Icons.star,
@@ -187,6 +189,8 @@ class _BookingsScreenState extends State<BookingsScreen>
         {'name': s['name']!, 'icon': s['icon']!, 'cat': 'Laundry'},
       for (final s in deliveryServices)
         {'name': s['name']!, 'icon': s['icon']!, 'cat': 'Delivery'},
+      for (final s in beautyServices)
+        {'name': s['name']!, 'icon': s['icon']!, 'cat': 'Beauty Care'},
       {'name': 'Personal Care', 'icon': '🫶', 'cat': 'Home Care'},
       {'name': 'Senior Care', 'icon': '👴', 'cat': 'Home Care'},
       {'name': 'Companionship', 'icon': '🤝', 'cat': 'Home Care'},

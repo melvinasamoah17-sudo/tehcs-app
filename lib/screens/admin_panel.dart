@@ -852,6 +852,9 @@ class _OverviewTabState extends State<_OverviewTab> {
     if (c.contains('deliver')) {
       return (Icons.local_shipping_rounded, const Color(0xFF0E7490));
     }
+    if (c.contains('beauty')) {
+      return (Icons.face_retouching_natural, const Color(0xFF9B2193));
+    }
     if (c.contains('construct') || c.contains('build')) {
       return (Icons.construction_rounded, const Color(0xFFF5B533));
     }

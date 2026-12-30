@@ -50,6 +50,7 @@ class AddedServices {
     'Cleaning',
     'Laundry',
     'Delivery',
+    'Beauty Care',
     'Home Care',
     'Medical',
     'Non-Medical',

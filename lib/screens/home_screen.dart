@@ -14,6 +14,7 @@ import 'homecare/homecare_home_screen.dart';
 import 'fashion/fashion_home_screen.dart';
 import 'fashion/fashion_orders_screen.dart';
 import 'fashion/fashion_widgets.dart';
+import 'beauty/beauty_home_screen.dart';
 import 'laundry/laundry_home_screen.dart';
 import 'construction/construction_home_screen.dart';
 import 'construction/quote_sheet.dart';
@@ -39,6 +40,7 @@ IconData _divisionIcon(String id) => switch (id) {
       'cleaning' => Icons.cleaning_services,
       'laundry' => Icons.local_laundry_service,
       'delivery' => Icons.local_shipping,
+      'beauty' => Icons.face_retouching_natural,
       'homecare' => Icons.favorite,
       'medical' => Icons.medical_services,
       'nonmedical' => Icons.volunteer_activism,
@@ -52,6 +54,7 @@ String _divisionCategory(String id) => switch (id) {
       'cleaning' => 'Cleaning',
       'laundry' => 'Laundry',
       'delivery' => 'Delivery',
+      'beauty' => 'Beauty Care',
       'homecare' => 'Home Care',
       'medical' => 'Medical',
       'nonmedical' => 'Non-Medical',
@@ -131,6 +134,17 @@ class _HomeScreenState extends State<HomeScreen> {
       'color': const Color(0xFF0B3B5C),
       'accent': kDeliveryColor,
       'services': [for (final s in deliveryServices) s['name']!],
+    },
+    {
+      'id': 'beauty',
+      'photo': 'assets/images/services/braiding.jpg',
+      'crop': const Alignment(0, -.3),
+      'emoji': '💄',
+      'title': 'TEHCS Beauty Care',
+      'subtitle': 'Hair · Barbering · Makeup · Nails · Facials at home',
+      'color': const Color(0xFF4A1048),
+      'accent': kBeautyColor,
+      'services': [for (final s in beautyServices) s['name']!],
     },
     {
       'id': 'homecare',
@@ -265,6 +279,9 @@ class _HomeScreenState extends State<HomeScreen> {
         break;
       case 'delivery':
         screen = const DeliveryHomeScreen();
+        break;
+      case 'beauty':
+        screen = const BeautyHomeScreen();
         break;
       case 'homecare':
         screen = const HomecareHomeScreen();
@@ -1481,6 +1498,7 @@ class _AdCarouselState extends State<_AdCarousel> {
     _Slide('assets/images/laundry.jpg', 'laundry'),
     _Slide('assets/images/delivery.jpg', 'delivery'),
     _Slide('assets/images/delivery_moving.jpg', 'delivery'),
+    _Slide('assets/images/beauty.jpg', 'beauty'),
     _Slide('assets/images/ad_3.jpg', 'homecare',
         headline: 'Personal and\nsenior care',
         alignment: Alignment(0, -.75),
