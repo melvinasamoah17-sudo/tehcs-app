@@ -152,9 +152,8 @@ class _HomeScreenState extends State<HomeScreen> {
     },
     {
       'id': 'medical',
-      'photo': 'assets/images/ad_6.jpg',
-      'crop': const Alignment(0, -.89),
-      'zoom': 1.7,
+      'photo': 'assets/images/services/nurse.jpg',
+      'crop': const Alignment(0, -.6),
       'emoji': '🩺',
       'title': 'Medical Services',
       'subtitle': 'Doctors · Nursing · Wound Care · Therapy',
@@ -171,8 +170,8 @@ class _HomeScreenState extends State<HomeScreen> {
     },
     {
       'id': 'nonmedical',
-      'photo': 'assets/images/ad_2.jpg',
-      'crop': const Alignment(0, -.5),
+      'photo': 'assets/images/services/shopper.jpg',
+      'crop': const Alignment(0, -.7),
       'emoji': '🤝',
       'title': 'Non-Medical Services',
       'subtitle': 'Childcare · Errands · Events · Moving',
@@ -1475,20 +1474,25 @@ class _AdCarouselState extends State<_AdCarousel> {
     _Slide('assets/images/laundry.jpg', 'laundry'),
     _Slide('assets/images/delivery.jpg', 'delivery'),
     _Slide('assets/images/delivery_moving.jpg', 'delivery'),
-    _Slide('assets/images/fashion.jpg', 'fashion',
-        headline: 'TEHCS Fashion\n& Style', alignment: Alignment.center),
     _Slide('assets/images/ad_3.jpg', 'homecare',
         headline: 'Personal and\nsenior care', alignment: Alignment(0, -.65)),
-    _Slide('assets/images/ad_2.jpg', 'nonmedical',
-        headline: 'Shopping, errands\nand childcare',
-        alignment: Alignment(0, -.5)),
-    _Slide('assets/images/ad_4.jpg', 'construction',
-        headline: 'Building and\nrenovation', alignment: Alignment(0, -.4)),
+    _Slide('assets/images/ad_6.jpg', 'homecare'),
+    _Slide('assets/images/medical_poster.jpg', 'medical'),
+    _Slide('assets/images/medical_team_poster.jpg', 'medical',
+        headline: 'Doctors, nurses\nand therapists',
+        alignment: Alignment(0, -.85)),
+    _Slide('assets/images/errand_poster.jpg', 'nonmedical'),
+    _Slide('assets/images/home_help_poster.jpg', 'nonmedical',
+        headline: 'Help for your\nhome and family',
+        alignment: Alignment(0, -.6)),
+    _Slide('assets/images/ad_7.jpg', 'nonmedical'),
+    _Slide('assets/images/construction_poster.jpg', 'construction',
+        headline: 'Building and\nrenovation', alignment: Alignment(0, -.65)),
     _Slide('assets/images/ad_1.jpg', 'construction',
         headline: 'Repairs around\nthe home', alignment: Alignment(0, -.65)),
-    _Slide('assets/images/ad_6.jpg', 'medical'),
-    _Slide('assets/images/ad_7.jpg', 'nonmedical'),
     _Slide('assets/images/ad_8.jpg', 'construction'),
+    _Slide('assets/images/fashion.jpg', 'fashion',
+        headline: 'TEHCS Fashion\n& Style', alignment: Alignment.center),
   ];
 
   final _pageCtrl = PageController();
@@ -1825,7 +1829,6 @@ class _ServicePhotoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final zoom = (division['zoom'] as double?) ?? 1;
     return SizedBox(
       width: 220,
       child: Material(
@@ -1837,11 +1840,7 @@ class _ServicePhotoCard extends StatelessWidget {
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ClipRect(
-                  child: Transform.scale(
-                    scale: zoom,
-                    alignment: Alignment.topLeft,
-                    child: division['photo'] == null
+                division['photo'] == null
                         ? const StoreCoverPhoto(width: 220, height: 130)
                         : Image.asset(division['photo'] as String,
                         width: 220,
@@ -1849,8 +1848,6 @@ class _ServicePhotoCard extends StatelessWidget {
                         fit: BoxFit.cover,
                         alignment: division['crop'] as Alignment,
                         excludeFromSemantics: true),
-                  ),
-                ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
                   child: Column(

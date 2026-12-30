@@ -70,6 +70,12 @@ flutter:
     - assets/images/delivery.jpg
     - assets/images/delivery_driver.jpg
     - assets/images/delivery_moving.jpg
+    - assets/images/errand_poster.jpg
+    - assets/images/home_help_poster.jpg
+    - assets/images/construction_poster.jpg
+    - assets/images/medical_poster.jpg
+    - assets/images/medical_team_poster.jpg
+    - assets/images/services/
 
 flutter_launcher_icons:
   android: launcher_icon

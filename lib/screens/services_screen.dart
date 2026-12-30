@@ -9,6 +9,7 @@ import 'fashion/fashion_home_screen.dart';
 import 'laundry/laundry_home_screen.dart';
 import 'store/store_screen.dart';
 import '../widgets/animations.dart';
+import '../widgets/service_photos.dart';
 
 class ServicesScreen extends StatefulWidget {
   /// Opens on this tab (e.g. 'Medical'). Defaults to 'All'.
@@ -756,7 +757,8 @@ class _ServicesScreenState extends State<ServicesScreen>
               ? added.first.desc
               : added.map((s) => s.name).join(', '),
           subs: [
-            for (final s in added) _NMSub(s.name, s.icon, s.desc, s.duration)
+            for (final s in added)
+              _NMSub(s.name, s.icon, s.desc, s.duration, added: true)
           ],
         ),
     ];
@@ -1274,7 +1276,19 @@ class _NonMedicalViewState extends State<_NonMedicalView> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(cat.emoji, style: const TextStyle(fontSize: 52)),
+                            if (cat.photo case final photo?)
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(18),
+                                child: Image.asset(photo,
+                                    width: double.infinity,
+                                    height: 170,
+                                    fit: BoxFit.cover,
+                                    alignment: const Alignment(0, -.7),
+                                    excludeFromSemantics: true),
+                              )
+                            else
+                              Text(cat.emoji,
+                                  style: const TextStyle(fontSize: 52)),
                             const SizedBox(height: 16),
                             Text(cat.name,
                                 maxLines: 3,
@@ -1511,15 +1525,11 @@ class _SubCard extends StatelessWidget {
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                    color: color.withOpacity(.1),
-                    borderRadius: BorderRadius.circular(12)),
-                child: Center(
-                    child:
-                        Text(sub.emoji, style: const TextStyle(fontSize: 26))),
+              ServiceThumb(
+                service: sub.name,
+                added: sub.added,
+                color: color,
+                icon: Text(sub.emoji, style: const TextStyle(fontSize: 34)),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1611,6 +1621,15 @@ class _NMCategory {
       required this.color,
       required this.description,
       required this.subs});
+
+  /// The first picture among its services.
+  String? get photo {
+    for (final s in subs) {
+      final photo = s.added ? null : servicePhoto(s.name);
+      if (photo != null) return photo;
+    }
+    return null;
+  }
 }
 
 class _NMSub {
@@ -1618,7 +1637,9 @@ class _NMSub {
   final String emoji;
   final String desc;
   final String duration;
-  const _NMSub(this.name, this.emoji, this.desc, this.duration);
+  final bool added;
+  const _NMSub(this.name, this.emoji, this.desc, this.duration,
+      {this.added = false});
 }
 
 // ══════════════════════════════════════════
@@ -1668,17 +1689,13 @@ class _ServiceCard extends StatelessWidget {
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               // Icon box
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                    color: catColor.withOpacity(.08),
-                    borderRadius: BorderRadius.circular(12)),
-                child: Center(
-                    child: service.added
-                        ? Text(service.icon,
-                            style: const TextStyle(fontSize: 26))
-                        : Icon(icon, size: 26, color: Dash.on(catColor))),
+              ServiceThumb(
+                service: service.name,
+                added: service.added,
+                color: catColor,
+                icon: service.added
+                    ? Text(service.icon, style: const TextStyle(fontSize: 34))
+                    : Icon(icon, size: 34, color: Dash.on(catColor)),
               ),
               const SizedBox(width: 12),
               Expanded(

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/added_services.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/dash_theme.dart';
+import '../../widgets/service_photos.dart';
 import '../booking_screen.dart';
 import '../../services/region_service.dart';
 
@@ -242,11 +243,11 @@ class _ServiceCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.all(14),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(width: 48, height: 48,
-              decoration: BoxDecoration(color: color.withOpacity(.08), borderRadius: BorderRadius.circular(12)),
-              child: Center(child: s['added'] == true
-                ? Text(s['icon'] as String, style: const TextStyle(fontSize: 24))
-                : Icon(_serviceIcon(s['name'] as String), size: 24, color: Dash.on(color)))),
+            ServiceThumb(
+              service: s['name'] as String, color: color, added: s['added'] == true,
+              icon: s['added'] == true
+                ? Text(s['icon'] as String, style: const TextStyle(fontSize: 34))
+                : Icon(_serviceIcon(s['name'] as String), size: 34, color: Dash.on(color))),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(s['name'] as String, style: GoogleFonts.poppins(

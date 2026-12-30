@@ -76,7 +76,7 @@ const dustBusterGame = GameInfo('dust', 'Dust Buster',
     'Tap the dust, spare the flowers', Icons.cleaning_services_rounded,
     [Color(0xFF34D399), Color(0xFF0E8C7F)]);
 const careQuizGame = GameInfo('quiz', 'Home Care Quiz',
-    'Test your home & health know-how', Icons.quiz_rounded,
+    'First aid, home safety, cleaning and care', Icons.quiz_rounded,
     [Color(0xFF9B7BFF), Color(0xFF6D4AFF)]);
 
 const allGames = [tidyMatchGame, dustBusterGame, careQuizGame];
