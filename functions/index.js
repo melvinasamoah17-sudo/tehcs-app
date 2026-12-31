@@ -386,3 +386,15 @@ exports.stripeWebhook = onRequest({ secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_
     res.sendStatus(await payments.webhook(req.rawBody, req.get('stripe-signature'),
       STRIPE_WEBHOOK_SECRET.value().trim()));
   });
+
+// ─────────────────────────────────────────────────────────
+// ADDRESS SEARCH FOR THE MAP (Google)
+// ─────────────────────────────────────────────────────────
+// Set once with: firebase functions:secrets:set MAPS_SERVER_KEY
+// Without it the app uses the free address search instead.
+const { makePlaces } = require('./places');
+const MAPS_SERVER_KEY = defineSecret('MAPS_SERVER_KEY');
+const findPlace = makePlaces({ key: () => MAPS_SERVER_KEY.value().trim() });
+
+exports.findPlace = onCall({ secrets: [MAPS_SERVER_KEY], maxInstances: 5 },
+  (req) => findPlace(req.auth, req.data ?? {}));

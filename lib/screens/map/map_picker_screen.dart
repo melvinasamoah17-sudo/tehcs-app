@@ -1,55 +1,76 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:http/http.dart' as http;
+import 'package:google_maps_flutter/google_maps_flutter.dart' as g;
 import 'package:latlong2/latlong.dart';
 
+import '../../services/place_search.dart';
 import '../../services/region_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/dash_theme.dart';
 
-/// A point the customer chose on the map, with its address in words.
-class PickedPlace {
-  final String address;
-  final double lat, lng;
-  const PickedPlace(this.address, this.lat, this.lng);
-}
+export '../../services/place_search.dart' show PickedPlace;
 
 /// Full-screen map with a pin in the middle. Move the map, tap it, search or
 /// use the phone's location, then confirm. Pops a [PickedPlace].
 ///
-/// OpenStreetMap tiles and Nominatim addresses: free, no key needed. Their
-/// terms forbid searching while typing, so search runs on the keyboard button.
+/// Google's map when the app was built with a key for it, otherwise
+/// OpenStreetMap, which needs none.
 class MapPickerScreen extends StatefulWidget {
   final String title;
   final PickedPlace? initial;
+  final bool google;
+
+  /// Only given in tests.
+  final PlaceSearch? search;
   const MapPickerScreen(
-      {super.key, this.title = 'Choose a location', this.initial});
+      {super.key,
+      this.title = 'Choose a location',
+      this.initial,
+      this.google = false,
+      this.search});
+
+  static Future<bool> _hasGoogleKey() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return false;
+    try {
+      return await const MethodChannel('tehcs/maps')
+              .invokeMethod<bool>('hasKey') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static Future<PickedPlace?> open(
-          BuildContext context, String title, PickedPlace? initial) =>
-      Navigator.push<PickedPlace>(
-          context,
-          MaterialPageRoute(
-              builder: (_) => MapPickerScreen(title: title, initial: initial)));
+      BuildContext context, String title, PickedPlace? initial) async {
+    final google = await _hasGoogleKey();
+    if (!context.mounted) return null;
+    return Navigator.push<PickedPlace>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => MapPickerScreen(
+                title: title, initial: initial, google: google)));
+  }
 
   @override
   State<MapPickerScreen> createState() => _MapPickerScreenState();
 }
 
 class _MapPickerScreenState extends State<MapPickerScreen> {
-  static const _headers = {
-    'User-Agent': 'TEHCS-App/1.0',
-    'Accept-Language': 'en',
-  };
-
+  late final _places = widget.search ?? PlaceSearch(google: widget.google);
   final _map = MapController();
+  g.GoogleMapController? _googleMap;
+  late double _zoom = widget.initial == null ? 12 : 17;
+  bool _satellite = false, _mayLocate = false;
+
   final _search = TextEditingController();
-  Timer? _settle;
+  Timer? _settle, _typing;
 
   late LatLng _centre = widget.initial == null
       ? RegionService.current.mapCentre
@@ -60,8 +81,9 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
   late String? _address = widget.initial?.address;
   late bool _chosen = widget.initial != null;
   bool _moving = false, _locating = false, _searching = false;
-  int _lookup = 0;
-  List<PickedPlace>? _results;
+  int _lookup = 0, _query = 0;
+  List<PlaceHit>? _results;
+  bool _addressFromOsm = false;
   String? _message;
 
   @override
@@ -73,6 +95,7 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
   @override
   void dispose() {
     _settle?.cancel();
+    _typing?.cancel();
     _search.dispose();
     _map.dispose();
     super.dispose();
@@ -91,6 +114,7 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
       }
       if (permission == LocationPermission.whileInUse ||
           permission == LocationPermission.always) {
+        if (mounted) setState(() => _mayLocate = true);
         final at = await Geolocator.getCurrentPosition(
             desiredAccuracy: LocationAccuracy.high,
             timeLimit: const Duration(seconds: 10));
@@ -111,25 +135,57 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
 
   void _goTo(LatLng to, {String? address}) {
     _settle?.cancel();
-    _map.move(to, _map.camera.zoom < 16 ? 16 : _map.camera.zoom);
     setState(() {
       _centre = to;
       _chosen = true;
       _moving = false;
       _message = null;
     });
+    _show(math.max(_zoom, 16));
     if (address == null) {
       _findAddress();
     } else {
       _lookup++;
-      setState(() => _address = address);
+      setState(() {
+        _address = address;
+        _addressFromOsm = _places.fromOpenStreetMap;
+      });
     }
   }
 
+  /// Puts the pin's point in the middle of the map again, at this zoom.
+  void _show(double zoom) {
+    _zoom = zoom.clamp(3, widget.google ? 21 : 19).toDouble();
+    if (widget.google) {
+      _googleMap?.moveCamera(g.CameraUpdate.newLatLngZoom(
+          g.LatLng(_centre.latitude, _centre.longitude), _zoom));
+    } else {
+      _map.move(_centre, _zoom);
+    }
+  }
+
+  void _googleMoved(g.CameraPosition at) {
+    _zoom = at.zoom;
+    // Google doesn't say who moved the map. After [_show] the middle is the
+    // point we already have; anything half a pixel away from it is a finger.
+    final halfPixel = 180 / (256 * math.pow(2, at.zoom));
+    final to = LatLng(at.target.latitude, at.target.longitude);
+    if ((to.latitude - _centre.latitude).abs() < halfPixel &&
+        (to.longitude - _centre.longitude).abs() < halfPixel) {
+      return;
+    }
+    _movedTo(to);
+  }
+
   void _moved(MapPosition at, bool byHand) {
-    if (!byHand || at.center == null) return;
+    _zoom = at.zoom ?? _zoom;
+    if (byHand && at.center != null) _movedTo(at.center!);
+  }
+
+  void _movedTo(LatLng to) {
+    _lookup++; // an address still on its way is for the old point
     setState(() {
-      _centre = at.center!;
+      _centre = to;
       _chosen = true;
       _moving = true;
       _address = null;
@@ -144,65 +200,83 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
     });
   }
 
-  Future<dynamic> _get(String path, Map<String, String> query) async {
-    final r = await http
-        .get(
-            Uri.https('nominatim.openstreetmap.org', path,
-                {...query, 'format': 'json'}),
-            headers: _headers)
-        .timeout(const Duration(seconds: 10));
-    if (r.statusCode != 200) throw Exception('Status ${r.statusCode}');
-    return jsonDecode(r.body);
-  }
-
   Future<void> _findAddress() async {
     final mine = ++_lookup, at = _centre;
     setState(() => _address = null);
-    var text = '';
-    try {
-      final d = await _get('/reverse', {
-        'lat': '${at.latitude}',
-        'lon': '${at.longitude}',
-        'addressdetails': '1',
-      });
-      final a = d['address'] as Map<String, dynamic>? ?? {};
-      text = {
-        a['house_number'],
-        a['road'] ?? a['pedestrian'] ?? a['path'],
-        a['suburb'] ?? a['neighbourhood'] ?? a['quarter'],
-        a['city'] ?? a['town'] ?? a['village'] ?? a['county'],
-        a['postcode'],
-        a['country'],
-      }.where((s) => s != null && '$s'.isNotEmpty).join(', ');
-    } catch (_) {}
+    final text = await _places.addressAt(at.latitude, at.longitude);
     if (!mounted || mine != _lookup) return;
     // The pin itself is exact, so an unknown address doesn't stop anyone.
-    setState(() => _address = text.isNotEmpty
-        ? text
-        : 'Pinned location (${at.latitude.toStringAsFixed(5)}, '
-            '${at.longitude.toStringAsFixed(5)})');
+    setState(() {
+      _addressFromOsm = _places.fromOpenStreetMap;
+      _address = text.isNotEmpty
+          ? text
+          : 'Pinned location (${at.latitude.toStringAsFixed(5)}, '
+              '${at.longitude.toStringAsFixed(5)})';
+    });
+  }
+
+  /// Suggestions while typing, which only Google allows.
+  void _typed(String text) {
+    _typing?.cancel();
+    final mine = ++_query, words = text.trim();
+    if (words.length < 3) {
+      if (_results != null) setState(() => _results = null);
+      return;
+    }
+    if (!_places.google) return;
+    _typing = Timer(const Duration(milliseconds: 350), () async {
+      final found = await _places
+          .find(words, _centre.latitude, _centre.longitude, typing: true);
+      if (!mounted || mine != _query || found == null) return;
+      setState(() {
+        _results = found.isEmpty ? null : found;
+        _message = null;
+      });
+    });
+  }
+
+  void _closeResults() {
+    _query++;
+    setState(() => _results = null);
+  }
+
+  Future<void> _pick(PlaceHit hit) async {
+    if (_searching) return;
+    FocusScope.of(context).unfocus();
+    _typing?.cancel();
+    _query++;
+    // The list stays until the spot is known, so that the old spot can't be
+    // used by mistake.
+    setState(() => _searching = true);
+    final place = await _places.locate(hit);
+    if (!mounted) return;
+    setState(() {
+      _searching = false;
+      _results = null;
+      if (place == null) {
+        _message = 'That place could not be opened. Please search again or '
+            'move the map.';
+      }
+    });
+    if (place != null) {
+      _goTo(LatLng(place.lat, place.lng), address: place.address);
+    }
   }
 
   Future<void> _find() async {
     final words = _search.text.trim();
     if (words.isEmpty || _searching) return;
+    _typing?.cancel();
+    _query++;
     FocusScope.of(context).unfocus();
     setState(() {
       _searching = true;
       _message = null;
       _results = null;
     });
-    List<PickedPlace>? found;
+    List<PlaceHit>? found;
     try {
-      found = [
-        for (final p in await _get('/search', {
-          'q': words,
-          'limit': '6',
-          'countrycodes': RegionService.current.isUK ? 'gb' : 'gh',
-        }) as List)
-          PickedPlace('${p['display_name']}', double.parse('${p['lat']}'),
-              double.parse('${p['lon']}')),
-      ];
+      found = await _places.find(words, _centre.latitude, _centre.longitude);
     } catch (_) {}
     if (!mounted) return;
     setState(() {
@@ -232,51 +306,29 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
           _searchBar(),
           Expanded(
             child: Stack(children: [
-              FlutterMap(
-                mapController: _map,
-                options: MapOptions(
-                  initialCenter: _centre,
-                  initialZoom: widget.initial == null ? 12 : 17,
-                  maxZoom: 19,
-                  interactionOptions: const InteractionOptions(
-                      flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
-                  onPositionChanged: _moved,
-                  onTap: (_, at) => _goTo(at),
-                ),
-                children: [
-                  TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.tehcs.app',
-                  ),
-                ],
-              ),
+              widget.google ? _googleView() : _openStreetMapView(),
               _pin(),
               Positioned(
                 right: 12,
                 bottom: 12,
                 child: Column(children: [
-                  _button(Icons.add, 'Zoom in',
-                      () => _map.move(_centre, _map.camera.zoom + 1)),
+                  if (widget.google) ...[
+                    _button(
+                        _satellite
+                            ? Icons.map_outlined
+                            : Icons.satellite_alt_rounded,
+                        _satellite ? 'Show the map' : 'Show satellite photos',
+                        () => setState(() => _satellite = !_satellite)),
+                    const SizedBox(height: 8),
+                  ],
+                  _button(Icons.add, 'Zoom in', () => _show(_zoom + 1)),
                   const SizedBox(height: 8),
-                  _button(Icons.remove, 'Zoom out',
-                      () => _map.move(_centre, _map.camera.zoom - 1)),
+                  _button(Icons.remove, 'Zoom out', () => _show(_zoom - 1)),
                   const SizedBox(height: 8),
                   _button(Icons.my_location_rounded, 'Use my location',
                       _locating ? null : _useMyLocation,
                       busy: _locating),
                 ]),
-              ),
-              Positioned(
-                left: 6,
-                bottom: 4,
-                child: Container(
-                  color: Colors.white70,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text('© OpenStreetMap contributors',
-                      style: GoogleFonts.inter(
-                          fontSize: 10, color: Colors.black87)),
-                ),
               ),
               if (_results != null) _resultList(),
             ]),
@@ -286,12 +338,69 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
         ]),
       );
 
+  Widget _googleView() => g.GoogleMap(
+        initialCameraPosition: g.CameraPosition(
+            target: g.LatLng(_centre.latitude, _centre.longitude),
+            zoom: _zoom),
+        onMapCreated: (map) {
+          _googleMap = map;
+          // The phone's location can be known before the map is ready.
+          if (_chosen) _show(_zoom);
+        },
+        onCameraMove: _googleMoved,
+        onTap: (at) => _goTo(LatLng(at.latitude, at.longitude)),
+        mapType: _satellite ? g.MapType.hybrid : g.MapType.normal,
+        minMaxZoomPreference: const g.MinMaxZoomPreference(3, 21),
+        myLocationEnabled: _mayLocate,
+        myLocationButtonEnabled: false,
+        zoomControlsEnabled: false,
+        mapToolbarEnabled: false,
+        compassEnabled: false,
+        rotateGesturesEnabled: false,
+        tiltGesturesEnabled: false,
+      );
+
+  Widget _openStreetMapView() => Stack(children: [
+        FlutterMap(
+          mapController: _map,
+          options: MapOptions(
+            initialCenter: _centre,
+            initialZoom: _zoom,
+            maxZoom: 19,
+            interactionOptions: const InteractionOptions(
+                flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+            onPositionChanged: _moved,
+            onTap: (_, at) => _goTo(at),
+          ),
+          children: [
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'com.tehcs.app',
+            ),
+          ],
+        ),
+        Positioned(
+          left: 6,
+          bottom: 4,
+          child: Container(
+            color: Colors.white70,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: _credit(Colors.black87),
+          ),
+        ),
+      ]);
+
+  Widget _credit(Color color, {bool google = false}) =>
+      Text(google ? 'Google Maps' : '© OpenStreetMap contributors',
+          style: GoogleFonts.inter(fontSize: 10, color: color));
+
   Widget _searchBar() => Container(
         color: Dash.card,
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         child: TextField(
           controller: _search,
           textInputAction: TextInputAction.search,
+          onChanged: _typed,
           onSubmitted: (_) => _find(),
           style: GoogleFonts.inter(fontSize: 15, color: Dash.text),
           decoration: InputDecoration(
@@ -319,16 +428,22 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
             for (final p in _results!)
               ListTile(
                 leading: Icon(Icons.place_outlined, color: Dash.accent),
-                title: Text(p.address,
+                title: Text(p.name,
                     style: GoogleFonts.inter(
                         fontSize: 14, height: 1.35, color: Dash.text)),
-                onTap: () {
-                  setState(() => _results = null);
-                  _goTo(LatLng(p.lat, p.lng), address: p.address);
-                },
+                subtitle: p.area.isEmpty
+                    ? null
+                    : Text(p.area,
+                        style: GoogleFonts.inter(
+                            fontSize: 12.5, color: Dash.textMute)),
+                onTap: () => _pick(p),
               ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+              child: _credit(Dash.textMute, google: !_places.fromOpenStreetMap),
+            ),
             TextButton(
-                onPressed: () => setState(() => _results = null),
+                onPressed: _closeResults,
                 child: const Text('Back to the map')),
           ]),
         ),
@@ -395,6 +510,8 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                             fontWeight: FontWeight.w500,
                             color: _message != null ? Dash.red : Dash.text)),
                   ),
+                  if (widget.google && _addressFromOsm && _address != null)
+                    _credit(Dash.textMute),
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: !_chosen || _moving || _address == null

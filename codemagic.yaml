@@ -4,7 +4,7 @@
 #   1. Teams > Integrations > Developer Portal: add an App Store Connect API key
 #      and name it exactly "TEHCS App Store Connect".
 #   2. App settings > Environment variables: create a group named "tehcs_secrets"
-#      (currently no variables are required; add app secrets here when needed).
+#      (MAPS_IOS_KEY, the Google Maps key for iPhone, is optional).
 #   3. In App Store Connect, create the app with bundle ID com.tehcs.app.
 
 workflows:
@@ -24,6 +24,10 @@ workflows:
     scripts:
       - name: Get packages
         script: flutter pub get
+      - name: Add the Google Maps key
+        # MAPS_IOS_KEY is a secret in "tehcs_secrets". Without it the app shows
+        # its other map.
+        script: echo "MAPS_IOS_KEY=${MAPS_IOS_KEY:-}" > ios/Flutter/Maps.xcconfig
       - name: Install pods
         script: cd ios && pod install --repo-update
       - name: Build simulator app
@@ -69,6 +73,10 @@ workflows:
     scripts:
       - name: Get packages
         script: flutter pub get
+      - name: Add the Google Maps key
+        # MAPS_IOS_KEY is a secret in "tehcs_secrets". Without it the app shows
+        # its other map.
+        script: echo "MAPS_IOS_KEY=${MAPS_IOS_KEY:-}" > ios/Flutter/Maps.xcconfig
       - name: Install pods
         script: cd ios && pod install --repo-update
       - name: Set up code signing
