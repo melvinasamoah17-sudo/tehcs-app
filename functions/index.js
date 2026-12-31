@@ -1,4 +1,4 @@
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
@@ -346,3 +346,43 @@ exports.onCallCreated = onDocumentCreated(
     );
   },
 );
+
+// ─────────────────────────────────────────────────────────
+// PAYMENTS (Stripe for the UK; Flutterwave for Ghana comes later)
+// ─────────────────────────────────────────────────────────
+// Set once with (never put these keys in the code or in a chat):
+//   firebase functions:secrets:set STRIPE_SECRET_KEY
+//   firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
+// Customers see "Pay now" only while payment_settings/main has GBP: true.
+const { makePayments } = require('./payments');
+const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
+const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
+
+const payments = makePayments({
+  db,
+  admin,
+  key: () => STRIPE_SECRET_KEY.value().trim(),
+  notify: async (p, record) => {
+    const sum = `${p.currency === 'GBP' ? '£' : 'GH₵ '}${(p.amount / 100).toFixed(2)}`;
+    const warn = p.duplicate ? ' This was already paid, so please give it back.'
+      : !record || record.status === 'cancelled' ? ' It was cancelled, so please give it back.' : '';
+    await sendPush(await tokensForEmails([ADMIN_EMAIL]), `Payment received: ${sum}`,
+      `${p.customer || 'A customer'} \u2022 ${p.what}.${warn}`, { type: 'payment', paymentId: p.id });
+    await sendPush(await tokensForUid(p.uid), 'Payment received',
+      `Thank you. TEHCS has received ${sum}. Your receipt is in the app.`, { type: 'payment', paymentId: p.id });
+  },
+});
+const fromAdmin = (req) => (req.auth?.token.email || '').toLowerCase() === ADMIN_EMAIL;
+
+exports.startPayment = onCall({ secrets: [STRIPE_SECRET_KEY] },
+  (req) => payments.start(req.auth, req.data ?? {}));
+exports.checkPayment = onCall({ secrets: [STRIPE_SECRET_KEY] },
+  (req) => payments.check(req.auth, fromAdmin(req), req.data ?? {}));
+exports.refundPayment = onCall({ secrets: [STRIPE_SECRET_KEY] },
+  (req) => payments.refund(fromAdmin(req), req.data ?? {}));
+exports.stripeWebhook = onRequest({ secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET] },
+  async (req, res) => {
+    // An error answers 500, and Stripe then tries again later.
+    res.sendStatus(await payments.webhook(req.rawBody, req.get('stripe-signature'),
+      STRIPE_WEBHOOK_SECRET.value().trim()));
+  });

@@ -1,0 +1,288 @@
+// Payments. One record per attempt in payments/{id}, written here and never by
+// a customer's phone. The booking or order carries a short copy in `payState`.
+//
+// Stripe is always asked what really happened: neither the app nor the webhook
+// message is believed. The same `sync` therefore serves the webhook, the
+// customer coming back to the app, and refunds.
+const crypto = require('crypto');
+const { HttpsError } = require('firebase-functions/v2/https');
+
+const PLACES = { booking: 'bookings', fashion: 'fashion_orders' };
+// Flutterwave for GHS is added here once TEHCS has an account.
+const PROVIDERS = { GBP: 'stripe' };
+const SESSION_MINUTES = 31; // Stripe allows 30 at the least
+const BACK = 'https://tehcs.com/payment.html';
+const HAS_MONEY = ['paid', 'part_refunded'];
+
+const fail = (code, message) => { throw new HttpsError(code, message); };
+
+/** '£1,200.50' or 'GH₵ 80' → pence and currency. Null for anything that is not
+ *  one clear amount ('£25 per hour'). Same rule as Money.parse in the app. */
+function parsePrice(text) {
+  const m = /^(£|GBP|GH[₵¢CS])?\s*(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{1,2}))?\s*(£|GBP|GH[₵¢CS])?$/i
+    .exec(String(text ?? '').trim());
+  if (!m || !m[1] === !m[4]) return null;
+  const amount = Number(m[2].replace(/,/g, '')) * 100 + Number((m[3] || '').padEnd(2, '0'));
+  if (!amount) return null;
+  return { amount, currency: /^GH/i.test(m[1] || m[4]) ? 'GHS' : 'GBP' };
+}
+
+/** What is to be paid now, or a sentence that says why nothing is. The names
+ *  go to the payment company, so they never say which service it is: that can
+ *  be about someone's health. */
+function whatIsOwed(kind, d) {
+  if (d.status === 'cancelled') return 'This is cancelled, so there is nothing to pay.';
+  if (kind === 'booking') {
+    const price = parsePrice(d.agreedPrice);
+    if (!price) return 'The price is not agreed yet. TEHCS will contact you.';
+    return { ...price, parts: [{ name: `TEHCS booking ${d.date || ''}`.trim(), amount: price.amount }] };
+  }
+  if (d.status === 'placed') return 'TEHCS confirms this order first. Then you can pay.';
+  if (d.delivery && d.deliveryFee == null) return 'The delivery cost is not agreed yet.';
+  const parts = [
+    { name: `TEHCS order ${d.ref}`, amount: Math.round((d.agreedPrice ?? d.itemsTotal) * 100) },
+    { name: 'Delivery', amount: Math.round((d.deliveryFee ?? 0) * 100) },
+  ].filter((p) => p.amount > 0);
+  const amount = parts.reduce((a, p) => a + p.amount, 0);
+  return amount > 0 ? { amount, currency: d.currency, parts } : 'There is nothing to pay.';
+}
+
+/** Letters and numbers that are easy to read out on the phone. */
+const newRef = () => Array.from({ length: 8 },
+  () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[crypto.randomInt(32)]).join('');
+
+/** { a: { b: [1] } } → a[b][0]=1, the way Stripe wants it. */
+function encode(value, key = '', out = new URLSearchParams()) {
+  if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) encode(v, key ? `${key}[${k}]` : k, out);
+  } else if (value != null) out.append(key, String(value));
+  return out;
+}
+
+/** Checks that a webhook message was signed by Stripe in the last 5 minutes. */
+function signedByStripe(rawBody, header, secret, now = Date.now()) {
+  const parts = String(header || '').split(',').map((x) => x.split('='));
+  const time = parts.find(([k]) => k === 't')?.[1];
+  if (!time || !(Math.abs(now / 1000 - Number(time)) <= 300)) return false;
+  const want = crypto.createHmac('sha256', secret).update(`${time}.`).update(rawBody).digest();
+  return parts.some(([k, v]) => {
+    const got = Buffer.from(k === 'v1' ? v || '' : '', 'hex');
+    return got.length === want.length && crypto.timingSafeEqual(got, want);
+  });
+}
+
+/** `key` gives the Stripe secret key; `notify(payment, record)` tells people. */
+function makePayments({ db, admin, key, notify = async () => {}, fetch = globalThis.fetch }) {
+  const { FieldValue, Timestamp } = admin.firestore;
+  const payments = db.collection('payments');
+  const isTest = () => key().includes('_test_');
+
+  async function stripe(method, path, params, idempotencyKey) {
+    const res = await fetch(`https://api.stripe.com/v1${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${key()}`,
+        'Stripe-Version': '2024-06-20',
+        ...(params && { 'Content-Type': 'application/x-www-form-urlencoded' }),
+        ...(idempotencyKey && { 'Idempotency-Key': idempotencyKey }),
+      },
+      body: params && encode(params).toString(),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      console.error('Stripe', method, path, res.status, data.error?.code, data.error?.message);
+      fail('internal', 'The payment company did not answer as expected. Please try again.');
+    }
+    return data;
+  }
+
+  /** Brings our record in line with Stripe. Returns the payment as it is now. */
+  async function sync(id) {
+    const ref = payments.doc(id);
+    const seen = (await ref.get()).data();
+    if (!seen || seen.provider !== 'stripe' || seen.test !== isTest()) return seen ?? null;
+    const s = await stripe('GET', `/checkout/sessions/${seen.session}?expand[]=payment_intent.latest_charge`);
+    const paid = s.payment_status === 'paid';
+    if (paid && (s.amount_total !== seen.amount || s.currency !== seen.currency.toLowerCase())) {
+      console.error('Payment', id, 'has a different amount at Stripe', s.amount_total, s.currency);
+      return seen;
+    }
+    const charge = s.payment_intent?.latest_charge;
+    const refunded = charge?.amount_refunded ?? 0;
+    const now = {
+      status: paid ? (refunded >= seen.amount ? 'refunded' : refunded ? 'part_refunded' : 'paid')
+        : s.status === 'expired' ? 'expired' : 'pending',
+      refunded,
+      disputed: charge?.disputed === true,
+      ...(s.payment_intent && { intent: s.payment_intent.id }),
+      ...(charge?.payment_method_details?.card && { method: `Card ending ${charge.payment_method_details.card.last4}` }),
+    };
+
+    const result = await db.runTransaction(async (tx) => {
+      const p = (await tx.get(ref)).data();
+      const target = db.collection(PLACES[p.kind]).doc(p.recordId);
+      const record = (await tx.get(target)).data();
+      const first = paid && !p.paidAt;
+      const same = !first && Object.entries(now).every(([k, v]) => p[k] === v);
+      if (same) return { p };
+      const change = { ...now, updatedAt: FieldValue.serverTimestamp() };
+      if (first) change.paidAt = FieldValue.serverTimestamp();
+
+      if (record) {
+        const other = record.payState?.id !== id;
+        const settled = HAS_MONEY.includes(record.payState?.status);
+        if (other && settled) {
+          if (paid) change.duplicate = true; // paid twice: the admin gives one back
+        } else if (!other || paid) {
+          tx.update(target, {
+            payState: { id, by: 'stripe', status: now.status, amount: p.amount, currency: p.currency, refunded, test: p.test },
+            ...(p.kind === 'fashion' && paid && { paid: HAS_MONEY.includes(now.status) }),
+          });
+        }
+      }
+      tx.update(ref, change);
+      return { p: { ...p, ...change }, record, first };
+    });
+    if (result.first) {
+      await notify({ id, ...result.p }, result.record)
+        .catch((e) => console.error('Payment message not sent', e));
+    }
+    return result.p;
+  }
+
+  /** The customer taps Pay now. Returns { url } to pay at, or { paid: true }. */
+  async function start(auth, { kind, id } = {}) {
+    if (!auth) fail('unauthenticated', 'Sign in first.');
+    if (!Object.hasOwn(PLACES, kind ?? '') || !/^[\w-]{1,128}$/.test(id ?? '')) fail('invalid-argument', 'Unknown payment.');
+    const target = db.collection(PLACES[kind]).doc(id);
+    const read = async (get) => {
+      const d = (await get(target)).data();
+      if (!d || d.uid !== auth.uid) fail('not-found', 'This booking or order was not found.');
+      return d;
+    };
+    let record = await read((r) => r.get());
+
+    if (record.payState?.status === 'pending') {
+      const old = await sync(record.payState.id);
+      if (old?.status === 'pending' && old.test === isTest()) {
+        const owed = whatIsOwed(kind, record);
+        if (owed.amount === old.amount && owed.currency === old.currency
+          && old.expiresAt.toMillis() > Date.now() + 60000) return { url: old.url, paymentId: record.payState.id };
+        // The price changed: the old payment page may not take money any more.
+        await stripe('POST', `/checkout/sessions/${old.session}/expire`, {}).catch(() => {});
+        await sync(record.payState.id);
+      }
+      record = await read((r) => r.get());
+    }
+    if (record.paid === true || HAS_MONEY.includes(record.payState?.status)) return { paid: true };
+    if (record.payState?.status === 'refunded') fail('failed-precondition', 'This payment was given back. Please contact TEHCS.');
+    const owed = whatIsOwed(kind, record);
+    if (typeof owed === 'string') fail('failed-precondition', owed);
+    const on = (await db.collection('payment_settings').doc('main').get()).data() ?? {};
+    if (!PROVIDERS[owed.currency] || on[owed.currency] !== true) {
+      fail('failed-precondition', 'Paying in the app is not available yet. TEHCS will tell you how to pay.');
+    }
+
+    const ref = payments.doc();
+    const email = auth.token?.email || undefined;
+    const expires = Math.floor(Date.now() / 1000) + SESSION_MINUTES * 60;
+    const payRef = newRef();
+    const session = await stripe('POST', '/checkout/sessions', {
+      mode: 'payment',
+      // Cards; Stripe shows Apple Pay and Google Pay with them by itself.
+      payment_method_types: ['card'],
+      client_reference_id: ref.id,
+      customer_email: email,
+      line_items: owed.parts.map((p) => ({
+        quantity: 1,
+        price_data: { currency: owed.currency.toLowerCase(), unit_amount: p.amount, product_data: { name: p.name } },
+      })),
+      metadata: { paymentId: ref.id },
+      payment_intent_data: { description: `TEHCS payment ${payRef}`, receipt_email: email, metadata: { paymentId: ref.id } },
+      expires_at: expires,
+      success_url: BACK,
+      cancel_url: BACK,
+    }, ref.id);
+
+    const kept = await db.runTransaction(async (tx) => {
+      const now = await read((r) => tx.get(r));
+      const still = whatIsOwed(kind, now);
+      // Two taps, or a price change in between: only one payment page may live.
+      if (now.payState?.id !== record.payState?.id || now.paid === true
+        || still.amount !== owed.amount || still.currency !== owed.currency) return false;
+      tx.set(ref, {
+        ref: payRef,
+        kind,
+        recordId: id,
+        uid: auth.uid,
+        customer: now.clientName || now.customerName || '',
+        email: email ?? '',
+        what: kind === 'booking' ? now.service || 'Booking' : `Fashion order ${now.ref}`,
+        category: kind === 'booking' ? now.category || '' : 'Fashion & Style',
+        parts: owed.parts,
+        amount: owed.amount,
+        currency: owed.currency,
+        refunded: 0,
+        status: 'pending',
+        provider: 'stripe',
+        test: isTest(),
+        session: session.id,
+        url: session.url,
+        expiresAt: Timestamp.fromMillis(expires * 1000),
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      tx.update(target, {
+        payState: { id: ref.id, by: 'stripe', status: 'pending', amount: owed.amount, currency: owed.currency, refunded: 0, test: isTest() },
+      });
+      return true;
+    });
+    if (!kept) {
+      await stripe('POST', `/checkout/sessions/${session.id}/expire`, {}).catch(() => {});
+      fail('aborted', 'Something changed just now. Please tap Pay now again.');
+    }
+    return { url: session.url, paymentId: ref.id };
+  }
+
+  /** The customer is back in the app: did it work? */
+  async function check(auth, isAdmin, { paymentId } = {}) {
+    if (!auth) fail('unauthenticated', 'Sign in first.');
+    if (!/^[\w-]{1,128}$/.test(paymentId ?? '')) fail('invalid-argument', 'Unknown payment.');
+    const p = (await payments.doc(paymentId).get()).data();
+    if (!p || (p.uid !== auth.uid && !isAdmin)) fail('not-found', 'This payment was not found.');
+    return { status: (await sync(paymentId)).status };
+  }
+
+  /** Admin only: gives back all that is left, or `amount` in pence. */
+  async function refund(isAdmin, { paymentId, amount } = {}) {
+    if (!isAdmin) fail('permission-denied', 'Only the TEHCS admin can give money back.');
+    if (!/^[\w-]{1,128}$/.test(paymentId ?? '')) fail('invalid-argument', 'Unknown payment.');
+    const p = await sync(paymentId);
+    if (p?.provider !== 'stripe' || !p.intent) fail('failed-precondition', 'This was not paid by card.');
+    if (p.test !== isTest()) fail('failed-precondition', 'This payment was made in the other Stripe mode (test or live).');
+    const left = p.amount - p.refunded;
+    const back = amount ?? left;
+    if (!HAS_MONEY.includes(p.status)) fail('failed-precondition', 'There is no money to give back.');
+    if (!Number.isInteger(back) || back < 1 || back > left) fail('invalid-argument', 'That is more than is left of this payment.');
+    // Two clicks send the same key, so Stripe gives the money back once.
+    await stripe('POST', '/refunds', { payment_intent: p.intent, amount: back, metadata: { paymentId } },
+      `refund-${paymentId}-${p.refunded}-${back}`);
+    const now = await sync(paymentId);
+    return { status: now.status, refunded: now.refunded };
+  }
+
+  /** Stripe tells us something happened. Returns the HTTP status to answer. */
+  async function webhook(rawBody, signature, secret) {
+    if (!signedByStripe(rawBody, signature, secret)) return 400;
+    const object = JSON.parse(rawBody.toString('utf8')).data?.object ?? {};
+    let id = object.metadata?.paymentId;
+    if (!id && typeof object.payment_intent === 'string') {
+      id = (await payments.where('intent', '==', object.payment_intent).limit(1).get()).docs[0]?.id;
+    }
+    if (typeof id === 'string' && /^[\w-]{1,128}$/.test(id)) await sync(id);
+    return 200;
+  }
+
+  return { start, check, refund, webhook, sync };
+}
+
+module.exports = { makePayments, parsePrice, whatIsOwed, signedByStripe, encode };

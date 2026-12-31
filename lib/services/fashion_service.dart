@@ -8,6 +8,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'payment_service.dart';
 import 'region_service.dart';
 
 /// Must match `fashionCategories` in the management website (manage/fashion.js)
@@ -220,6 +221,7 @@ class FashionOrder {
   /// What the items cost after talking to the customer, when it differs.
   final double? agreedPrice;
   final bool delivery, paid;
+  final PayState pay;
 
   /// TEHCS has passed the money on to the seller.
   final bool sellerPaid;
@@ -247,6 +249,7 @@ class FashionOrder {
     this.deliveryFee,
     this.agreedPrice,
     this.paid = false,
+    this.pay = const PayState(),
     this.sellerPaid = false,
     this.history = const [],
     this.createdAt,
@@ -254,6 +257,14 @@ class FashionOrder {
 
   double get itemsPrice => agreedPrice ?? itemsTotal;
   double get total => itemsPrice + (deliveryFee ?? 0);
+
+  /// What the customer can pay now: TEHCS confirms the order first.
+  Money? get due => paid ||
+          status == 'placed' ||
+          status == 'cancelled' ||
+          (delivery && deliveryFee == null)
+      ? null
+      : Money((total * 100).round(), currency);
   List<String> get steps => delivery ? _deliverySteps : _collectionSteps;
   bool get open => status != 'completed' && status != 'cancelled';
   bool get stockTaken => history.any((h) => h.status == 'confirmed');
@@ -300,6 +311,7 @@ class FashionOrder {
         deliveryFee: (d['deliveryFee'] as num?)?.toDouble(),
         agreedPrice: (d['agreedPrice'] as num?)?.toDouble(),
         paid: d['paid'] == true,
+        pay: PayState.of(d['payState']),
         sellerPaid: d['sellerPaid'] == true,
         history: [
           for (final h in _maps(d['history']))
@@ -678,9 +690,68 @@ class FashionService {
             'updatedAt': FieldValue.serverTimestamp(),
           }));
 
-  Future<void> setPaid(FashionOrder o, bool paid) => _try(() => _orders
-      .doc(o.id)
-      .update({'paid': paid, 'updatedAt': FieldValue.serverTimestamp()}));
+  /// The admin says the money came in by hand (cash, transfer, MoMo), or takes
+  /// that back. It is also kept as a payment, for the Payments page.
+  Future<void> setPaid(FashionOrder o, bool paid) =>
+      _try(() => _db.runTransaction((tx) async {
+            final ref = _orders.doc(o.id);
+            final snap = await tx.get(ref);
+            if (!snap.exists) {
+              throw const FashionException('This order no longer exists.');
+            }
+            final now = FashionOrder.fromMap(o.id, snap.data()!);
+            if (now.paid == paid) return;
+            if (!paid && now.pay.byCard && now.pay.paid) {
+              throw const FashionException(
+                  'This was paid by card. To give it back, open Payments on the management site.');
+            }
+            final time = FieldValue.serverTimestamp();
+            if (!paid) {
+              if (now.pay.by == 'manual') {
+                tx.update(_db.collection('payments').doc(now.pay.id),
+                    {'status': 'void', 'updatedAt': time});
+              }
+              tx.update(ref, {
+                'paid': false,
+                'payState': FieldValue.delete(),
+                'updatedAt': time
+              });
+              return;
+            }
+            final payment = _db.collection('payments').doc();
+            final amount = (now.total * 100).round();
+            final short = {
+              'status': 'paid',
+              'amount': amount,
+              'currency': now.currency,
+              'refunded': 0,
+              'test': false,
+            };
+            tx.set(payment, {
+              ...short,
+              'provider': 'manual',
+              'method': now.payment,
+              'ref': _random(8),
+              'kind': 'fashion',
+              'recordId': o.id,
+              'uid': now.uid,
+              'customer': now.customerName,
+              'email': now.customerEmail,
+              'what': 'Fashion order ${now.ref}',
+              'category': 'Fashion & Style',
+              'parts': const [],
+              'createdAt': time,
+              'paidAt': time,
+            });
+            tx.update(ref, {
+              'paid': true,
+              'payState': {...short, 'id': payment.id, 'by': 'manual'},
+              'updatedAt': time,
+            });
+          }));
+
+  /// Payments kept in the same database as the orders.
+  late final payments = PaymentService(db: _givenDb, uid: _uid);
 
   Future<void> setSellerPaid(FashionOrder o, bool paid) => _try(() => _orders
       .doc(o.id)

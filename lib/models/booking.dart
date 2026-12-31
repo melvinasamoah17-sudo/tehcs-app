@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../services/payment_service.dart';
+
 class Booking {
   final String   id;
   final String   uid;
@@ -26,6 +28,9 @@ class Booking {
   final List<(String, String)> places;
   final List<String> photos;
 
+  /// What the payment records say about this booking.
+  final PayState pay;
+
   const Booking({
     required this.id,
     required this.uid,
@@ -46,6 +51,7 @@ class Booking {
     this.createdAt,
     this.places   = const [],
     this.photos   = const [],
+    this.pay      = const PayState(),
   });
 
   factory Booking.fromFirestore(DocumentSnapshot doc) {
@@ -70,6 +76,7 @@ class Booking {
       createdAt:  (d['createdAt']   as Timestamp?)?.toDate(),
       places:      placesOf(d),
       photos:      photosOf(d),
+      pay:         PayState.of(d['payState']),
     );
   }
 
@@ -97,7 +104,10 @@ class Booking {
 
   String get priceLabel => priceText(agreedPrice, status);
 
-  /// There is no payment in the app: the admin agrees each price.
+  /// What the customer can pay now, once the price is one clear amount.
+  Money? get due => status == 'cancelled' ? null : Money.parse(agreedPrice);
+
+  /// The admin agrees each price with the customer.
   static String priceText(String price, String status) => price.isNotEmpty
       ? price
       : status == 'complete' || status == 'cancelled'

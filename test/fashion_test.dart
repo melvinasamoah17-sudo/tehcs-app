@@ -503,8 +503,11 @@ void main() {
     expect(find.textContaining('do not send anything yet'), findsOneWidget);
     final next = find.widgetWithText(FilledButton, 'Mark as “Packed”');
     expect(tester.widget<FilledButton>(next).onPressed, isNull);
-    await real(tester, () async => shop.setPaid(await read(id), true));
-    await tester.pumpAndSettle();
+    await real(tester, () async {
+      await shop.setPaid(await read(id), true);
+      await read(id);
+    });
+    await settle(tester);
     expect(tester.widget<FilledButton>(next).onPressed, isNotNull);
 
     // The customer sees how to pay TEHCS, without anyone typing it again.

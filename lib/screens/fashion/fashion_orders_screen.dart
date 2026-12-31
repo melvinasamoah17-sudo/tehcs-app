@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../services/fashion_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/dash_theme.dart';
+import '../../widgets/pay_box.dart';
 import '../../widgets/tell_customer.dart';
 import 'fashion_widgets.dart';
 
@@ -374,7 +375,20 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
         ]),
         _box('Payment', [
           _row('Paying by', o.payment),
-          _row('Payment', o.paid ? 'Received' : 'Not received yet'),
+          _row(
+              'Payment',
+              o.paid
+                  ? 'Received'
+                  : o.pay.givenBack
+                      ? 'Given back'
+                      : 'Not received yet'),
+          if (!widget.manage)
+            PayBox(
+                kind: 'fashion',
+                id: o.id,
+                state: o.pay,
+                due: o.due,
+                service: widget.service.payments),
           if (widget.manage && o.fromSeller && o.paid)
             _row('Money to the seller',
                 o.sellerPaid ? 'Paid by TEHCS' : 'Still with TEHCS'),
@@ -458,7 +472,7 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
                 style: _small),
           ),
         const SizedBox(height: 8),
-        if (!widget.seller && o.status != 'placed')
+        if (!widget.seller && o.status != 'placed' && !o.pay.paid)
           TextButton(
               onPressed: _busy ? null : () => _agree(o),
               child: const Text('Change price, delivery or payment')),

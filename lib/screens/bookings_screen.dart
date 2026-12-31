@@ -15,6 +15,7 @@ import '../widgets/animations.dart';
 import '../services/added_services.dart';
 import '../services/contact_helper.dart';
 import '../widgets/booking_extras.dart';
+import '../widgets/pay_box.dart';
 import '../widgets/review_sheet.dart';
 
 class BookingsScreen extends StatefulWidget {
@@ -564,6 +565,13 @@ class _BookingCard extends StatelessWidget {
             ],
 
             BookingExtras.of(booking),
+
+            PayBox(
+                key: ValueKey('pay-${booking.id}'),
+                kind: 'booking',
+                id: booking.id,
+                state: booking.pay,
+                due: booking.due),
 
             // ── Progress bar (not cancelled) ──
             if (booking.status != 'cancelled') ...[

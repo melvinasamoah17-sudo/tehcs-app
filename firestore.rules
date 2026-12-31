@@ -28,7 +28,7 @@ service cloud.firestore {
     // 2. Services (App/Website list)
     match /services/{docId} {
       allow read: if true;
-      allow write: if isStaff();
+      allow write: if isAdmin();
     }
 
     // 3. Staff Accounts
@@ -39,32 +39,62 @@ service cloud.firestore {
     match /staff/{userId} {
       allow read: if isStaff() ||
         (request.auth != null && request.auth.uid == userId);
-      allow write: if isStaff();
+      allow write: if isAdmin() || (isStaff() && request.auth.uid == userId);
+      // The app replaces the record the admin added by one under their own id.
+      allow delete: if isStaff() && request.auth.token.email_verified == true &&
+        resource.data.email == request.auth.token.email.lower();
     }
 
     // 3b. Staff lookup by email (used for role resolution and by the
     // isStaff() helper). A signed-in user can look up only their own email to
-    // check their role; only staff/admin can add or remove entries.
+    // check their role; only the admin can add or remove entries.
     match /staff_by_email/{email} {
       allow read: if isStaff() ||
         (request.auth != null && request.auth.token.email.lower() == email);
-      allow write: if isStaff();
+      allow write: if isAdmin();
     }
 
     // 4. Bookings
     match /bookings/{docId} {
-      allow create: if isStaff() ||
-        (request.auth != null && request.resource.data.uid == request.auth.uid &&
-          !('agreedPrice' in request.resource.data));
+      allow create: if isAdmin() ||
+        (request.auth != null &&
+          (isStaff() || request.resource.data.uid == request.auth.uid) &&
+          !request.resource.data.keys().hasAny(['agreedPrice', 'payState']));
       allow read: if isStaff() || (request.auth != null && (resource == null || resource.data.uid == request.auth.uid));
-      // Only the admin sets the price agreed with the customer.
-      allow update: if isAdmin() || (
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['agreedPrice']) &&
-        (isStaff() || (request.auth != null &&
-          resource.data.uid == request.auth.uid &&
-          request.resource.data.uid == request.auth.uid)));
+      // Only the admin sets the price agreed with the customer, and only the
+      // server or the admin says what is paid. Customers can only cancel.
+      allow update: if isAdmin() ||
+        (isStaff() && !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['agreedPrice', 'payState', 'uid'])) ||
+        (request.auth != null && resource.data.uid == request.auth.uid &&
+          request.resource.data.status == 'cancelled' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']));
       // Only the admin can delete bookings (after exporting records)
       allow delete: if isAdmin();
+    }
+
+    // 4a. Payments. Card payments are written only by the server, after it asked
+    //     the payment company. The admin adds what was paid by hand, and can
+    //     only mark those as given back or as a mistake. Nothing is deleted.
+    match /payments/{docId} {
+      allow read: if isAdmin() ||
+        (request.auth != null && resource.data.uid == request.auth.uid);
+      allow create: if isAdmin()
+        && request.resource.data.provider == 'manual'
+        && request.resource.data.status == 'paid'
+        && request.resource.data.amount is int
+        && request.resource.data.amount > 0
+        && request.resource.data.currency in ['GBP', 'GHS'];
+      allow update: if isAdmin()
+        && resource.data.provider == 'manual'
+        && request.resource.data.status in ['refunded', 'void']
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'refunded', 'updatedAt']);
+    }
+    // Which currencies customers can pay in the app.
+    match /payment_settings/{docId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
     }
 
     // 4b. Construction quote requests. Customers send and see their own;
@@ -192,7 +222,7 @@ service cloud.firestore {
     // 9c. Service categories managed in the admin panel.
     match /categories/{docId} {
       allow read: if request.auth != null;
-      allow write: if isStaff();
+      allow write: if isAdmin();
     }
 
     // 9d. Staff time-off requests. Staff send and see their own; the admin

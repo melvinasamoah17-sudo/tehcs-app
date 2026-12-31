@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
+import 'payment/payment_screen.dart';
 import '../theme/dash_theme.dart';
 import 'auth/login_screen.dart';
 import '../services/face_login.dart';
@@ -700,6 +701,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             label: 'Country: ${RegionService.current.flag} ${RegionService.current.name}',
             onTap: _changeCountry),
         const NightModeSwitch(),
+        _ActionRow(
+            icon: Icons.receipt_long_outlined,
+            label: 'My payments',
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const MyPaymentsScreen()))),
         _ActionRow(
             icon: Icons.lock_outline,
             label: 'Change Password',

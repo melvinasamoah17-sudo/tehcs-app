@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../widgets/booking_extras.dart';
 import '../theme/app_theme.dart';
+import 'payment/payment_screen.dart';
 import '../theme/dash_theme.dart';
 import '../widgets/dashboard_widgets.dart';
 import '../models/booking.dart';
@@ -14,7 +15,6 @@ import '../services/session_control.dart';
 import 'admin_messages_screen.dart';
 import 'announcements_admin.dart';
 import 'auth/login_screen.dart';
-import '../widgets/animations.dart';
 import '../widgets/admin_notification_bell.dart';
 import '../widgets/tell_customer.dart';
 import '../widgets/admin_insights.dart';
@@ -230,7 +230,7 @@ class _AdminPanelState extends State<AdminPanel> {
         _bookings => _BookingsTab(isAdmin: _isAdmin, category: _scope),
         _users => _UsersTab(isAdmin: _isAdmin),
         _support => AdminMessagesScreen(category: _scope),
-        _finance => _FinanceTab(),
+        _finance => const PaymentsOverview(),
         _staff => _StaffTab(),
         _categories => _CategoriesTab(),
         _store => StoreAdmin(
@@ -1286,149 +1286,6 @@ class _UserList extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════
-// 5. FINANCE TAB (admin only)
-// ══════════════════════════════════════════
-class _FinanceTab extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('bookings')
-          .where('status', isEqualTo: 'complete')
-          .snapshots(),
-      builder: (_, snap) {
-        final docs = _newestFirst(snap.data?.docs ?? []);
-        final payLater = docs
-            .where((d) => (d.data() as Map)['payMethod'] == 'pay_later')
-            .length;
-        final paid = docs.length - payLater;
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            // Summary cards
-            Row(children: [
-              _StatCard(
-                  value: '${docs.length}',
-                  label: 'Jobs Complete',
-                  icon: Icons.check_circle_outline,
-                  color: AppTheme.green),
-              const SizedBox(width: 10),
-              _StatCard(
-                  value: '$payLater',
-                  label: 'Invoices Pending',
-                  icon: Icons.receipt_outlined,
-                  color: AppTheme.goldDark),
-            ]),
-            const SizedBox(height: 10),
-            Row(children: [
-              _StatCard(
-                  value: '$paid',
-                  label: 'Paid Jobs',
-                  icon: Icons.payments_outlined,
-                  color: Dash.accent),
-              const SizedBox(width: 10),
-              _StatCard(
-                  value: '—',
-                  label: 'Revenue (Stripe)',
-                  icon: Icons.trending_up_outlined,
-                  color: const Color(0xFF6B21A8)),
-            ]),
-            const SizedBox(height: 20),
-
-            _sectionHeader('PAYMENT BREAKDOWN'),
-            const SizedBox(height: 10),
-            ...['pay_later', 'card', 'bank', 'apple_pay', 'google_pay']
-                .map((method) {
-              final count = docs
-                  .where((d) => (d.data() as Map)['payMethod'] == method)
-                  .length;
-              final label = switch (method) {
-                'pay_later' => 'Invoice / Pay Later',
-                'card' => 'Debit / Credit Card',
-                'bank' => 'Bank Transfer',
-                'apple_pay' => 'Apple Pay',
-                'google_pay' => 'Google Pay',
-                _ => method,
-              };
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                    color: Dash.card,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Dash.border)),
-                child: Row(children: [
-                  Text(label,
-                      style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: Dash.text,
-                          fontWeight: FontWeight.w500)),
-                  const Spacer(),
-                  Text('$count job${count != 1 ? 's' : ''}',
-                      style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: Dash.accent)),
-                ]),
-              );
-            }),
-            const SizedBox(height: 20),
-
-            _sectionHeader('RECENT COMPLETED JOBS'),
-            const SizedBox(height: 10),
-            ...docs.take(10).map((d) {
-              final data = d.data() as Map<String, dynamic>;
-              final ts = (data['createdAt'] as Timestamp?)?.toDate();
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                    color: Dash.card,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Dash.border)),
-                child: Row(children: [
-                  Text(data['icon'] ?? '📋',
-                      style: const TextStyle(fontSize: 22)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                        Text(data['service'] ?? '',
-                            style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                                color: Dash.accent,
-                                letterSpacing: 0.3)),
-                        Text(data['clientName'] ?? '',
-                            style: GoogleFonts.inter(
-                                fontSize: 11,
-                                color: Dash.textMute,
-                                fontWeight: FontWeight.w300)),
-                      ])),
-                  Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    _PayBadge(method: data['payMethod'] ?? ''),
-                    if (ts != null)
-                      Text(DateFormat('d MMM').format(ts),
-                          style: GoogleFonts.inter(
-                              fontSize: 10,
-                              color: Dash.textMute,
-                              fontWeight: FontWeight.w300)),
-                  ]),
-                ]),
-              );
-            }),
-          ]),
-        );
-      },
-    );
-  }
-}
-
-// ══════════════════════════════════════════
 // 6. STAFF TAB (admin only)
 // ══════════════════════════════════════════
 class _StaffTab extends StatelessWidget {
@@ -2122,13 +1979,6 @@ class _ServiceBanner extends StatelessWidget {
   }
 }
 
-Widget _sectionHeader(String t) => Text(t,
-    style: GoogleFonts.poppins(
-        fontSize: 12,
-        fontWeight: FontWeight.w800,
-        color: Dash.accent,
-        letterSpacing: 1.5));
-
 Widget _emptyState(String msg) => Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -2256,13 +2106,19 @@ class _BookingRow extends StatelessWidget {
                 Row(children: [
                   Expanded(
                       child: _row(
-                          Icons.sell_outlined, 'Price', booking.priceLabel)),
-                  _ActionBtn(
-                      label: booking.agreedPrice.isEmpty
-                          ? 'Set price'
-                          : 'Change price',
-                      color: Dash.accent,
-                      onTap: () => _setPrice(context)),
+                          Icons.sell_outlined,
+                          'Price',
+                          booking.pay.paid
+                              ? '${booking.priceLabel} (paid)'
+                              : booking.priceLabel)),
+                  // A paid price stays as it was paid.
+                  if (!booking.pay.paid)
+                    _ActionBtn(
+                        label: booking.agreedPrice.isEmpty
+                            ? 'Set price'
+                            : 'Change price',
+                        color: Dash.accent,
+                        onTap: () => _setPrice(context)),
                 ]),
                 const SizedBox(height: 10),
               ],
@@ -2412,7 +2268,7 @@ class _PriceDialogState extends State<PriceDialog> {
               hintText: 'GH₵ 80 or £25',
               helperMaxLines: 3,
               helperText:
-                  'Agree this with the customer first. They will see it in their bookings.'),
+                  'Agree this with the customer first. Type one amount with its currency, so they can also pay it in the app.'),
         ),
         actions: [
           TextButton(
@@ -2577,54 +2433,6 @@ class _QuoteRow extends StatelessWidget {
 }
 
 // ── Stat card ──
-class _StatCard extends StatelessWidget {
-  final String value, label;
-  final IconData icon;
-  final Color color;
-  const _StatCard(
-      {required this.value,
-      required this.label,
-      required this.icon,
-      required this.color});
-  @override
-  Widget build(BuildContext context) => Expanded(
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-              color: Dash.card,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Dash.border),
-              boxShadow: [
-                BoxShadow(color: Colors.black.withOpacity(.03), blurRadius: 6)
-              ]),
-          child: Row(children: [
-            Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                    color: color.withOpacity(.1),
-                    borderRadius: BorderRadius.circular(10)),
-                child: Icon(icon, color: color, size: 20)),
-            const SizedBox(width: 10),
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              CountUp(
-                  value: int.tryParse(value) ?? 0,
-                  style: GoogleFonts.poppins(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                      color: color,
-                      height: 1)),
-              Text(label,
-                  style: GoogleFonts.inter(
-                      fontSize: 10,
-                      color: Dash.textMute,
-                      fontWeight: FontWeight.w300)),
-            ]),
-          ]),
-        ),
-      );
-}
-
 // ── DBS Badge ──
 class _DbsBadge extends StatelessWidget {
   final String status;
@@ -2677,28 +2485,3 @@ class _ActionBtn extends StatelessWidget {
 }
 
 // ── Pay Badge ──
-class _PayBadge extends StatelessWidget {
-  final String method;
-  const _PayBadge({required this.method});
-  String get _label => switch (method) {
-        'pay_later' => 'Invoice',
-        'card' => 'Card',
-        'bank' => 'Bank',
-        'apple_pay' => 'Apple Pay',
-        'google_pay' => 'Google Pay',
-        _ => 'TBD',
-      };
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-            color: Dash.accent.withOpacity(.08),
-            borderRadius: BorderRadius.circular(6)),
-        child: Text(_label,
-            style: GoogleFonts.poppins(
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                color: Dash.accent,
-                letterSpacing: 0.4)),
-      );
-}
