@@ -11,6 +11,7 @@ import '../widgets/dashboard_widgets.dart';
 import '../models/booking.dart';
 import '../services/added_services.dart';
 import '../services/fashion_service.dart';
+import '../services/payment_service.dart';
 import '../services/session_control.dart';
 import 'admin_messages_screen.dart';
 import 'announcements_admin.dart';
@@ -2166,7 +2167,10 @@ class _BookingRow extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     final price = await showDialog<String>(
         context: context,
-        builder: (_) => PriceDialog(current: booking.agreedPrice));
+        builder: (_) => PriceDialog(
+            current: booking.agreedPrice,
+            uk: RegExp(r'^(\+|00)?44')
+                .hasMatch(booking.phone.replaceAll(' ', ''))));
     if (price == null) return;
     try {
       await FirebaseFirestore.instance
@@ -2236,17 +2240,31 @@ class _BookingRow extends StatelessWidget {
       );
 }
 
-/// Asks the admin for the price agreed with a customer. Gives back what was
-/// typed, or null when cancelled.
+/// Asks the admin for the price agreed with a customer. Gives back '£25' or
+/// 'GH₵ 80', '' to remove the price, or null when cancelled.
 class PriceDialog extends StatefulWidget {
   final String current;
-  const PriceDialog({super.key, this.current = ''});
+
+  /// Starts with pounds when there is no price yet.
+  final bool uk;
+  const PriceDialog({super.key, this.current = '', this.uk = false});
   @override
   State<PriceDialog> createState() => _PriceDialogState();
 }
 
 class _PriceDialogState extends State<PriceDialog> {
-  late final _ctrl = TextEditingController(text: widget.current);
+  // Also reads an old price without a currency.
+  late final _old = Money.parse(widget.current);
+  late final _ctrl = TextEditingController(
+      text: _plain(_old ?? Money.parse('£${widget.current}')));
+  late String _currency = _old?.currency ?? (widget.uk ? 'GBP' : 'GHS');
+  String? _error;
+
+  static String _plain(Money? m) => m == null
+      ? ''
+      : m.amount % 100 == 0
+          ? '${m.amount ~/ 100}'
+          : (m.amount / 100).toStringAsFixed(2);
 
   @override
   void dispose() {
@@ -2254,21 +2272,47 @@ class _PriceDialogState extends State<PriceDialog> {
     super.dispose();
   }
 
-  void _save() => Navigator.pop(context, _ctrl.text.trim());
+  void _save() {
+    final text = _ctrl.text.trim();
+    if (text.isEmpty) return Navigator.pop(context, '');
+    final amount = _plain(Money.parse('£$text'));
+    if (amount.isEmpty) {
+      setState(() => _error = 'Type only the amount, such as 25 or 25.50');
+      return;
+    }
+    Navigator.pop(context, _currency == 'GBP' ? '£$amount' : 'GH₵ $amount');
+  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
         title: const Text('Agreed price'),
-        content: TextField(
-          controller: _ctrl,
-          autofocus: true,
-          maxLength: 30,
-          onSubmitted: (_) => _save(),
-          decoration: const InputDecoration(
-              hintText: 'GH₵ 80 or £25',
-              helperMaxLines: 3,
-              helperText:
-                  'Agree this with the customer first. Type one amount with its currency, so they can also pay it in the app.'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            DropdownButtonFormField<String>(
+              initialValue: _currency,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Currency'),
+              items: const [
+                DropdownMenuItem(value: 'GBP', child: Text('Pounds (£)')),
+                DropdownMenuItem(value: 'GHS', child: Text('Cedis (GH₵)')),
+              ],
+              onChanged: (v) => _currency = v ?? _currency,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _ctrl,
+              autofocus: true,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              onSubmitted: (_) => _save(),
+              decoration: InputDecoration(
+                  labelText: 'Amount',
+                  errorText: _error,
+                  errorMaxLines: 2,
+                  helperMaxLines: 3,
+                  helperText: 'Agree this with the customer first.'),
+            ),
+          ]),
         ),
         actions: [
           TextButton(
