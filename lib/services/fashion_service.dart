@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'payment_service.dart';
 import 'region_service.dart';
+import 'store_service.dart';
 
 /// Must match `fashionCategories` in the management website (manage/fashion.js)
 /// and the list in firestore.rules.
@@ -210,6 +211,11 @@ String fashionStatus(String status, {required bool delivery}) =>
       _ => status,
     };
 
+/// Orders from the Twitchempire Store are kept with the fashion orders, so
+/// they are confirmed, paid and followed in the same way. This name as the
+/// seller tells them apart; sellers cannot choose it (see firestore.rules).
+const storeShop = 'Twitchempire Store';
+
 class FashionOrder {
   final String id, ref, uid, customerName, customerEmail, phone;
   final String vendorId, vendorName, currency, address, payment, note, payInfo;
@@ -271,6 +277,11 @@ class FashionOrder {
   String get statusName => fashionStatus(status, delivery: delivery);
   int get count => items.fold(0, (a, i) => a + i.qty);
   bool get fromSeller => vendorId.isNotEmpty;
+  bool get fromStore => !fromSeller && vendorName == storeShop;
+
+  /// How its payment is named. Same as `describe` in functions/payments.js.
+  String get what => '${fromStore ? 'Store' : 'Fashion'} order $ref';
+  String get category => fromStore ? storeShop : 'Fashion & Style';
 
   /// Money TEHCS received for a finished order and still has to pass on.
   bool get owedToSeller =>
@@ -364,11 +375,13 @@ typedef FashionLine = ({
 class FashionService {
   FashionService(
       {FirebaseFirestore? db,
+      StoreService? store,
       String Function()? uid,
       String Function()? email,
       Future<String> Function(String path, Uint8List bytes)? upload,
       Future<void> Function(String url)? deletePhoto})
       : _givenDb = db,
+        _givenStore = store,
         _uid = uid ?? (() => FirebaseAuth.instance.currentUser?.uid ?? ''),
         _email =
             email ?? (() => FirebaseAuth.instance.currentUser?.email ?? ''),
@@ -378,6 +391,8 @@ class FashionService {
   static final instance = FashionService();
 
   final FirebaseFirestore? _givenDb;
+  final StoreService? _givenStore;
+  StoreService get _store => _givenStore ?? StoreService.instance;
   final String Function() _uid, _email;
   final Future<String> Function(String, Uint8List) _upload;
   final Future<void> Function(String) _deletePhoto;
@@ -508,40 +523,100 @@ class FashionService {
           if (c.payment.startsWith('Cash') &&
               bySeller.keys.any((v) => v.isNotEmpty)) {
             throw const FashionException(
-                'Please choose mobile money or a bank transfer for these items.');
+                'Cash is not possible for these items. Please choose another way to pay.');
           }
           final ids = <String>[];
           for (final MapEntry(key: vendorId, value: items)
               in bySeller.entries) {
             final doc = _orders.doc();
             ids.add(doc.id);
-            tx.set(doc, {
-              'ref': _random(6),
-              'uid': uid,
-              'customerName': c.name,
-              'customerEmail': _email(),
-              'phone': c.phone,
-              'vendorId': vendorId,
-              'vendorName': fresh[items.first.productId]!.vendorName,
-              'currency': currencyOf(region),
-              'delivery': c.delivery,
-              'address': c.delivery ? c.address : '',
-              'payment': c.payment,
-              'note': c.note,
-              'items': [for (final i in items) i.toMap()],
-              'itemsTotal': double.parse(items
-                  .fold(0.0, (a, i) => a + i.price * i.qty)
-                  .toStringAsFixed(2)),
-              'paid': false,
-              'status': 'placed',
-              'history': [
-                {'status': 'placed', 'at': Timestamp.now()}
-              ],
-              'createdAt': FieldValue.serverTimestamp(),
-            });
+            tx.set(
+                doc,
+                _newOrder(c, region, items,
+                    vendorId: vendorId,
+                    vendorName: fresh[items.first.productId]!.vendorName));
           }
           return ids;
         }));
+  }
+
+  Map<String, dynamic> _newOrder(
+          FashionCheckout c, AppRegion region, List<FashionItem> items,
+          {required String vendorId, required String vendorName}) =>
+      {
+        'ref': _random(6),
+        'uid': uid,
+        'customerName': c.name,
+        'customerEmail': _email(),
+        'phone': c.phone,
+        'vendorId': vendorId,
+        'vendorName': vendorName,
+        'currency': currencyOf(region),
+        'delivery': c.delivery,
+        'address': c.delivery ? c.address : '',
+        'payment': c.payment,
+        'note': c.note,
+        'items': [for (final i in items) i.toMap()],
+        'itemsTotal': double.parse(items
+            .fold(0.0, (a, i) => a + i.price * i.qty)
+            .toStringAsFixed(2)),
+        'paid': false,
+        'status': 'placed',
+        'history': [
+          {'status': 'placed', 'at': Timestamp.now()}
+        ],
+        'createdAt': FieldValue.serverTimestamp(),
+      };
+
+  /// Saves an order from the Twitchempire Store, at today's prices.
+  Future<FashionOrder> placeStoreOrder(
+      List<StoreLine> lines, FashionCheckout c, AppRegion region) async {
+    if (uid.isEmpty) {
+      throw const FashionException('Please sign in to order.');
+    }
+    if (lines.length > 50) {
+      throw const FashionException(
+          'Please order at most 50 different products at a time.');
+    }
+    final List<StoreProduct> products;
+    try {
+      products = await _store.load();
+    } on StoreException catch (e) {
+      throw FashionException(e.message);
+    }
+    final fresh = {for (final p in products) p.id: p};
+    final items = <FashionItem>[];
+    for (final l in lines) {
+      final p = fresh[l.product.id];
+      final price = p?.priceIn(region);
+      if (p == null || p.soldOut || price == null) {
+        throw FashionException(
+            '${l.product.name} is no longer for sale. Please remove it from your cart.');
+      }
+      if (p.maxQuantity < l.quantity) {
+        throw FashionException(
+            'Only ${p.maxQuantity} of ${p.name} left. Please change your cart.');
+      }
+      if (price != l.product.priceIn(region)) {
+        throw FashionException(
+            'The price of ${p.name} has changed to ${storeMoney(price, region)}. Please check your cart and order again.');
+      }
+      items.add(FashionItem(
+          productId: p.id,
+          name: p.unit.isEmpty ? p.name : '${p.name} (${p.unit})',
+          image: p.imageUrl ?? '',
+          price: price,
+          qty: l.quantity));
+    }
+    final data =
+        _newOrder(c, region, items, vendorId: '', vendorName: storeShop);
+    return _try(() async {
+      final doc = _orders.doc();
+      // Without internet this would wait for ever, and the customer try again.
+      // A batch cannot be used for that, a transaction fails by itself.
+      await _db.runTransaction((tx) async => tx.set(doc, data));
+      return FashionOrder.fromMap(doc.id, data);
+    });
   }
 
   // ── Orders ──
@@ -605,7 +680,9 @@ class FashionService {
                   'Please wait: TEHCS has not received the payment for this order yet.');
             }
             final take = status == 'confirmed';
-            if (take || (status == 'cancelled' && now.stockTaken)) {
+            // The store counts its own stock.
+            if (!now.fromStore &&
+                (take || (status == 'cancelled' && now.stockTaken))) {
               await _moveStock(tx, now, take: take);
             }
             tx.update(ref, {
@@ -657,7 +734,30 @@ class FashionService {
   /// the customer's phone sent, so compare them with the shop.
   Future<List<String>> priceWarnings(FashionOrder o) => _try(() async {
         final out = <String>[];
+        Map<String, StoreProduct>? store;
+        if (o.fromStore) {
+          try {
+            store = {for (final p in await _store.load()) p.id: p};
+          } on StoreException {
+            return ['The store prices could not be checked just now.'];
+          }
+        }
         for (final i in o.items) {
+          if (store != null) {
+            final p = store[i.productId];
+            final price = p?.priceIn(
+                o.currency == 'GBP' ? AppRegion.uk : AppRegion.ghana);
+            if (p == null) {
+              out.add('${i.name} is no longer in the store.');
+            } else if (price == null || (price - i.price).abs() > .001) {
+              out.add(
+                  '${i.name} is ${fashionMoney(i.price, o.currency)} in this order, but ${price == null ? 'has no price' : 'costs ${fashionMoney(price, o.currency)}'} in the store.');
+            }
+            if (p != null && p.maxQuantity < i.qty) {
+              out.add('Only ${p.maxQuantity} left of ${i.name}.');
+            }
+            continue;
+          }
           final snap = await _products.doc(i.productId).get();
           if (!snap.exists) {
             out.add('${i.name} is no longer in the shop.');
@@ -703,7 +803,7 @@ class FashionService {
             if (now.paid == paid) return;
             if (!paid && now.pay.byCard && now.pay.paid) {
               throw const FashionException(
-                  'This was paid by card. To give it back, open Payments on the management site.');
+                  'This was paid online. To give it back, open Payments on the management site.');
             }
             final time = FieldValue.serverTimestamp();
             if (!paid) {
@@ -737,8 +837,8 @@ class FashionService {
               'uid': now.uid,
               'customer': now.customerName,
               'email': now.customerEmail,
-              'what': 'Fashion order ${now.ref}',
-              'category': 'Fashion & Style',
+              'what': now.what,
+              'category': now.category,
               'parts': const [],
               'createdAt': time,
               'paidAt': time,

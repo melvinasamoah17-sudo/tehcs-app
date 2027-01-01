@@ -553,7 +553,7 @@ class _HomeScreenState extends State<HomeScreen> {
               () => openFashion(context)),
           item(
               Icons.receipt_long_outlined,
-              'My fashion orders',
+              'My orders',
               () => Navigator.push(
                   context,
                   MaterialPageRoute(

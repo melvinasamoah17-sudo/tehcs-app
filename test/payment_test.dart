@@ -147,6 +147,38 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('a payment that takes days cannot be paid twice', (t) async {
+    await db.doc('payment_settings/main').set({'GBP': true});
+    final calls = <String>[];
+    await show(
+        t,
+        scale: 1.6,
+        PayBox(
+            kind: 'fashion',
+            id: 'o',
+            state: PayState.of({
+              'id': 'p9',
+              'by': 'stripe',
+              'status': 'processing',
+              'amount': 800,
+              'currency': 'GBP'
+            }),
+            due: const Money(800, 'GBP'),
+            service: PaymentService(
+                db: db,
+                uid: () => 'u1',
+                call: (name, data) async {
+                  calls.add('$name $data');
+                  return {'status': 'processing'};
+                })));
+    expect(find.byType(FilledButton), findsNothing);
+    expect(find.textContaining('£8.00 is on its way'), findsOneWidget);
+    await t.tap(find.text('Check again'));
+    await t.pumpAndSettle();
+    expect(calls, ['checkPayment {paymentId: p9}']);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('a page that is not https is never opened', (t) async {
     final s = PaymentService(
         db: db,

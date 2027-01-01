@@ -7,12 +7,34 @@
 const crypto = require('crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
 
+// A new part of the app that takes money needs a line here, and its amount in
+// `whatIsOwed`. New services and shops use the two that exist.
 const PLACES = { booking: 'bookings', fashion: 'fashion_orders' };
 // Flutterwave for GHS is added here once TEHCS has an account.
 const PROVIDERS = { GBP: 'stripe' };
 const SESSION_MINUTES = 31; // Stripe allows 30 at the least
 const BACK = 'https://tehcs.com/payment.html';
 const HAS_MONEY = ['paid', 'part_refunded'];
+// Orders from every shop are kept together; the seller's name tells them apart.
+// Customers cannot give a shop of their own this name.
+const STORE = 'Twitchempire Store';
+
+/** How a payment is named on receipts and on the Payments page. */
+function describe(kind, d) {
+  if (kind === 'booking') return { what: d.service || 'Booking', category: d.category || '' };
+  return !d.vendorId && d.vendorName === STORE
+    ? { what: `Store order ${d.ref}`, category: STORE }
+    : { what: `Fashion order ${d.ref}`, category: 'Fashion & Style' };
+}
+
+/** 'Card ending 4242', 'Klarna', 'Revolut Pay'... whatever Stripe let them use. */
+function wayPaid(details) {
+  const type = details?.type;
+  if (!type) return null;
+  if (type === 'card') return `Card ending ${details.card?.last4 ?? '****'}`;
+  const own = { paypal: 'PayPal', afterpay_clearpay: 'Clearpay', bacs_debit: 'Bank debit' };
+  return own[type] ?? type.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+}
 
 const fail = (code, message) => { throw new HttpsError(code, message); };
 
@@ -103,19 +125,27 @@ function makePayments({ db, admin, key, notify = async () => {}, fetch = globalT
     if (!seen || seen.provider !== 'stripe' || seen.test !== isTest()) return seen ?? null;
     const s = await stripe('GET', `/checkout/sessions/${seen.session}?expand[]=payment_intent.latest_charge`);
     const paid = s.payment_status === 'paid';
-    if (paid && (s.amount_total !== seen.amount || s.currency !== seen.currency.toLowerCase())) {
-      console.error('Payment', id, 'has a different amount at Stripe', s.amount_total, s.currency);
+    // Shown in the customer's own currency: compare what we asked for.
+    const asked = s.currency_conversion ?? s;
+    const currency = asked.source_currency ?? asked.currency;
+    if (paid && (asked.amount_total !== seen.amount || currency !== seen.currency.toLowerCase())) {
+      console.error('Payment', id, 'has a different amount at Stripe', asked.amount_total, currency);
       return seen;
     }
     const charge = s.payment_intent?.latest_charge;
     const refunded = charge?.amount_refunded ?? 0;
+    const way = wayPaid(charge?.payment_method_details);
+    // Some ways, such as a bank debit, take days: the customer is done, the
+    // money is not here yet, and it can still fail.
+    const failed = ['requires_payment_method', 'canceled'].includes(s.payment_intent?.status);
     const now = {
       status: paid ? (refunded >= seen.amount ? 'refunded' : refunded ? 'part_refunded' : 'paid')
-        : s.status === 'expired' ? 'expired' : 'pending',
+        : s.status === 'complete' ? (failed ? 'expired' : 'processing')
+          : s.status === 'expired' ? 'expired' : 'pending',
       refunded,
       disputed: charge?.disputed === true,
       ...(s.payment_intent && { intent: s.payment_intent.id }),
-      ...(charge?.payment_method_details?.card && { method: `Card ending ${charge.payment_method_details.card.last4}` }),
+      ...(way && { method: way }),
     };
 
     const result = await db.runTransaction(async (tx) => {
@@ -162,8 +192,11 @@ function makePayments({ db, admin, key, notify = async () => {}, fetch = globalT
     };
     let record = await read((r) => r.get());
 
-    if (record.payState?.status === 'pending') {
+    if (['pending', 'processing'].includes(record.payState?.status)) {
       const old = await sync(record.payState.id);
+      if (old?.status === 'processing' && old.test === isTest()) {
+        fail('failed-precondition', 'Your payment is on its way. Some ways to pay take a few days, so please do not pay again.');
+      }
       if (old?.status === 'pending' && old.test === isTest()) {
         const owed = whatIsOwed(kind, record);
         if (owed.amount === old.amount && owed.currency === old.currency
@@ -189,8 +222,8 @@ function makePayments({ db, admin, key, notify = async () => {}, fetch = globalT
     const payRef = newRef();
     const session = await stripe('POST', '/checkout/sessions', {
       mode: 'payment',
-      // Cards; Stripe shows Apple Pay and Google Pay with them by itself.
-      payment_method_types: ['card'],
+      // No payment_method_types: Stripe offers every way to pay that is switched
+      // on in its dashboard and suits this customer and amount.
       client_reference_id: ref.id,
       customer_email: email,
       line_items: owed.parts.map((p) => ({
@@ -217,8 +250,7 @@ function makePayments({ db, admin, key, notify = async () => {}, fetch = globalT
         uid: auth.uid,
         customer: now.clientName || now.customerName || '',
         email: email ?? '',
-        what: kind === 'booking' ? now.service || 'Booking' : `Fashion order ${now.ref}`,
-        category: kind === 'booking' ? now.category || '' : 'Fashion & Style',
+        ...describe(kind, now),
         parts: owed.parts,
         amount: owed.amount,
         currency: owed.currency,
@@ -257,7 +289,7 @@ function makePayments({ db, admin, key, notify = async () => {}, fetch = globalT
     if (!isAdmin) fail('permission-denied', 'Only the TEHCS admin can give money back.');
     if (!/^[\w-]{1,128}$/.test(paymentId ?? '')) fail('invalid-argument', 'Unknown payment.');
     const p = await sync(paymentId);
-    if (p?.provider !== 'stripe' || !p.intent) fail('failed-precondition', 'This was not paid by card.');
+    if (p?.provider !== 'stripe' || !p.intent) fail('failed-precondition', 'This was not paid online.');
     if (p.test !== isTest()) fail('failed-precondition', 'This payment was made in the other Stripe mode (test or live).');
     const left = p.amount - p.refunded;
     const back = amount ?? left;
@@ -285,4 +317,4 @@ function makePayments({ db, admin, key, notify = async () => {}, fetch = globalT
   return { start, check, refund, webhook, sync };
 }
 
-module.exports = { makePayments, parsePrice, whatIsOwed, signedByStripe, encode };
+module.exports = { makePayments, parsePrice, whatIsOwed, describe, wayPaid, signedByStripe, encode };

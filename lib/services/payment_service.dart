@@ -33,6 +33,12 @@ class Money {
       '${currency == 'GBP' ? '£' : 'GH₵ '}${(amount / 100).toStringAsFixed(2)}';
 }
 
+/// The choice at checkout for paying on the payment company's page. Which ways
+/// to pay that page offers is switched on and off in Stripe, not here. The same
+/// words are in manage/payments.js.
+const payOnline = 'Pay online (card and more)';
+const payOnlineHow = 'Open this order in the TEHCS app and tap Pay now.';
+
 /// The short note about its payment that a booking or an order carries.
 /// Only the server and the admin can write it.
 class PayState {
@@ -51,6 +57,8 @@ class PayState {
   /// TEHCS has (some of) the money.
   bool get paid => status == 'paid' || status == 'part_refunded';
   bool get givenBack => status == 'refunded';
+  /// The customer is done, but this way to pay takes some days.
+  bool get onItsWay => status == 'processing';
   bool get byCard => by == 'stripe';
   Money get money => Money(amount, currency);
 
@@ -105,6 +113,7 @@ class Payment {
         'part_refunded' => 'Partly given back',
         'refunded' => 'Given back',
         'pending' => 'Waiting',
+        'processing' => 'On its way',
         'void' => 'Entered by mistake',
         _ => 'Not paid',
       };

@@ -5,9 +5,13 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../services/fashion_service.dart';
+import '../../services/payment_service.dart';
 import '../../services/region_service.dart';
 import '../../services/store_service.dart';
 import '../../theme/dash_theme.dart';
+import '../../widgets/pay_box.dart';
+import '../fashion/fashion_basket_screen.dart';
 import 'store_screen.dart';
 import 'store_widgets.dart';
 
@@ -19,22 +23,28 @@ const _payments = {
     'Cash on delivery',
     'Bank transfer'
   ],
-  'GB': ['Bank transfer', 'Card payment', 'Cash on delivery'],
+  'GB': ['Bank transfer', 'Cash on delivery'],
 };
 
 /// The website sends mobile money as "Mobile Money (MTN MoMo)".
 String _paymentText(String p) =>
-    p.contains('Mo') || p.contains('Telecel') ? 'Mobile Money ($p)' : p;
+    p.contains('MoMo') || p.contains('AirtelTigo') || p.contains('Telecel') ? 'Mobile Money ($p)' : p;
 
-/// Cart and checkout. The order goes to the store team on WhatsApp.
+/// Cart and checkout. The order is saved, so the customer can follow and pay
+/// it in the app, and goes to the store team on WhatsApp. Without an account
+/// it is only the message.
 class StoreCartScreen extends StatefulWidget {
   final StoreService service;
   final StoreCart cart;
+
+  /// Keeps the orders of all shops.
+  final FashionService? orders;
   final Future<bool> Function(BuildContext, Uri) openLink;
   const StoreCartScreen(
       {super.key,
       required this.service,
       required this.cart,
+      this.orders,
       this.openLink = openStoreWhatsApp});
 
   @override
@@ -47,12 +57,29 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
   final _phone = TextEditingController();
   final _address = TextEditingController();
   final _note = TextEditingController();
-  String? _payment;
+  String? _payment, _problem;
   bool _sending = false;
+
+  /// Null without an account.
+  late final FashionService? _orders = () {
+    final s = widget.orders ??
+        (Firebase.apps.isEmpty ? null : FashionService.instance);
+    return s == null || s.uid.isEmpty ? null : s;
+  }();
 
   @override
   void initState() {
     super.initState();
+    _orders?.profile().then((p) {
+      if (!mounted) return;
+      for (final (c, key) in [
+        (_name, 'name'),
+        (_phone, 'phone'),
+        (_address, 'address')
+      ]) {
+        if (c.text.isEmpty) c.text = p[key] ?? '';
+      }
+    });
     if (Firebase.apps.isEmpty) return;
     final user = FirebaseAuth.instance.currentUser;
     _name.text = user?.displayName ?? '';
@@ -73,26 +100,72 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
             (product: p, quantity: widget.cart.quantityOf(p.id))
       ];
 
+  Uri _message(String ref, List<StoreLine> lines, AppRegion region) =>
+      storeWhatsApp(
+          region,
+          storeOrderMessage(
+            ref: ref,
+            lines: lines,
+            region: region,
+            payment: _paymentText(_payment!),
+            name: _name.text.trim(),
+            phone: _phone.text.trim(),
+            address: _address.text.trim(),
+            note: _note.text.trim(),
+          ));
+
+  Future<void> _save(
+      FashionService orders, List<StoreLine> lines, AppRegion region) async {
+    FocusScope.of(context).unfocus();
+    final FashionOrder order;
+    try {
+      order = await orders.placeStoreOrder(
+          lines,
+          (
+            name: _name.text.trim(),
+            phone: _phone.text.trim(),
+            delivery: true,
+            address: _address.text.trim(),
+            payment: _payment!,
+            note: _note.text.trim()
+          ),
+          region);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _problem = e is FashionException
+            ? e.message
+            : 'Your order could not be sent. Please try again.';
+      });
+      return;
+    }
+    widget.cart.remove(lines.map((l) => l.product.id));
+    if (!mounted) return;
+    // The order is saved; WhatsApp only tells the team sooner.
+    await widget.openLink(context, _message(order.ref, lines, region));
+    if (!mounted) return;
+    Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+            builder: (_) =>
+                FashionOrderedScreen(service: orders, orderIds: [order.id])));
+  }
+
   Future<void> _send(List<StoreLine> lines) async {
     if (_sending || !_form.currentState!.validate()) return;
-    setState(() => _sending = true);
+    setState(() {
+      _sending = true;
+      _problem = null;
+    });
     final region = RegionService.current;
+    final orders = _orders;
+    if (orders != null) return _save(orders, lines, region);
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final ref =
         List.generate(6, (_) => chars[Random().nextInt(chars.length)]).join();
-    final link = storeWhatsApp(
-        region,
-        storeOrderMessage(
-          ref: ref,
-          lines: lines,
-          region: region,
-          payment: _paymentText(_payment!),
-          name: _name.text.trim(),
-          phone: _phone.text.trim(),
-          address: _address.text.trim(),
-          note: _note.text.trim(),
-        ));
-    final opened = await widget.openLink(context, link);
+    final opened =
+        await widget.openLink(context, _message(ref, lines, region));
     if (!mounted) return;
     setState(() => _sending = false);
     if (!opened) return;
@@ -144,7 +217,10 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
                     child: Text('Your cart is empty.',
                         style: GoogleFonts.inter(
                             fontSize: 15, color: Dash.textMid)))
-                : _checkout(lines),
+                : PayOnlineOpen(
+                    currency: currencyOf(RegionService.current),
+                    service: _orders?.payments,
+                    builder: (_, online) => _checkout(lines, online)),
           );
         },
       );
@@ -159,7 +235,11 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
       );
 
   Widget _field(TextEditingController c, String label,
-          {String? hint, TextInputType? type, int lines = 1, String? error}) =>
+          {String? hint,
+          TextInputType? type,
+          int lines = 1,
+          required int max,
+          String? error}) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: TextFormField(
@@ -168,17 +248,19 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
           minLines: 1,
           maxLines: lines,
           decoration: InputDecoration(labelText: label, hintText: hint),
-          validator: error == null
-              ? null
-              : (v) => (v ?? '').trim().isEmpty ? error : null,
+          validator: (v) {
+            final t = (v ?? '').trim();
+            if (t.isEmpty) return error;
+            return t.length > max ? 'Please make this shorter.' : null;
+          },
         ),
       );
 
-  Widget _checkout(List<StoreLine> all) {
+  Widget _checkout(List<StoreLine> all, bool online) {
     final region = RegionService.current;
     // Changing country can leave items without a price there.
     final lines = all.where((l) => l.product.canBuy(region)).toList();
-    final payments = _payments[region.code]!;
+    final payments = [if (online) payOnline, ..._payments[region.code]!];
     if (!payments.contains(_payment)) _payment = null;
 
     return Form(
@@ -203,16 +285,18 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
           Text('Delivery cost is agreed with you on WhatsApp.',
               style: GoogleFonts.inter(fontSize: 13, color: Dash.textMid)),
           _heading('Delivery details'),
-          _field(_name, 'Your name', error: 'Please enter your name.'),
+          _field(_name, 'Your name', max: 100, error: 'Please enter your name.'),
           _field(_phone, 'Phone number',
               hint: region.phoneHint,
               type: TextInputType.phone,
+              max: 30,
               error: 'Please enter your phone number.'),
           _field(_address, 'Delivery address',
               hint: region.addressHint,
               lines: 3,
+              max: 500,
               error: 'Please enter your delivery address.'),
-          _field(_note, 'Note (optional)', lines: 3),
+          _field(_note, 'Note (optional)', lines: 3, max: 1000),
           _heading('How would you like to pay?'),
           FormField<String>(
             key: ValueKey(region.code),
@@ -241,8 +325,21 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
             ]),
           ),
           const SizedBox(height: 8),
-          Text('Nothing is charged now. You pay after we confirm your order.',
+          Text(
+              'Nothing is charged now. You pay after we confirm your order and the delivery cost${_payment == payOnline ? ', with Pay now in My orders' : ''}.',
               style: GoogleFonts.inter(fontSize: 13, color: Dash.textMid)),
+          if (_problem != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(_problem!,
+                    style: GoogleFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Dash.red)),
+              ),
+            ),
           const SizedBox(height: 18),
           FilledButton.icon(
             onPressed: lines.isEmpty || _sending ? null : () => _send(lines),
@@ -250,7 +347,8 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
                 backgroundColor: const Color(0xFF15803D),
                 padding: const EdgeInsets.symmetric(vertical: 14)),
             icon: const Icon(Icons.send_rounded, size: 19),
-            label: const Text('Send order on WhatsApp'),
+            label: Text(
+                _sending ? 'Sending your order…' : 'Send order on WhatsApp'),
           ),
         ]),
       ),

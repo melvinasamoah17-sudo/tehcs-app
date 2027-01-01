@@ -5,10 +5,43 @@ import '../screens/payment/payment_screen.dart';
 import '../services/payment_service.dart';
 import '../theme/dash_theme.dart';
 
+/// Tells [builder] whether customers can pay online in [currency] right now.
+class PayOnlineOpen extends StatefulWidget {
+  final String currency;
+
+  /// Null when nobody is signed in, so that nothing can be paid.
+  final PaymentService? service;
+  final Widget Function(BuildContext context, bool open) builder;
+  const PayOnlineOpen(
+      {super.key,
+      required this.currency,
+      required this.service,
+      required this.builder});
+
+  @override
+  State<PayOnlineOpen> createState() => _PayOnlineOpenState();
+}
+
+class _PayOnlineOpenState extends State<PayOnlineOpen> {
+  late Stream<bool>? _open = widget.service?.open(widget.currency);
+
+  @override
+  void didUpdateWidget(PayOnlineOpen old) {
+    super.didUpdateWidget(old);
+    if (old.currency != widget.currency || old.service != widget.service) {
+      _open = widget.service?.open(widget.currency);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<bool>(
+      stream: _open, builder: (c, s) => widget.builder(c, s.data == true));
+}
+
 /// Pay now, or what was paid, for one booking or order. Shows nothing while
 /// there is nothing to pay or paying in the app is switched off.
 class PayBox extends StatefulWidget {
-  /// 'booking' or 'fashion'.
+  /// 'booking', or 'fashion' for an order from any of the shops.
   final String kind;
   final String id;
   final PayState state;
@@ -30,8 +63,7 @@ class PayBox extends StatefulWidget {
 
 class _PayBoxState extends State<PayBox> with WidgetsBindingObserver {
   late final _service = widget.service ?? PaymentService.instance;
-  Stream<bool>? _open;
-  String? _openFor, _waiting, _problem;
+  String? _waiting, _problem;
   bool _busy = false;
 
   @override
@@ -71,8 +103,8 @@ class _PayBoxState extends State<PayBox> with WidgetsBindingObserver {
         if (_waiting == null) _problem = 'This is already paid. Thank you.';
       });
 
-  Future<void> _check() => _run(() async {
-        final status = await _service.check(_waiting!);
+  Future<void> _check([String? id]) => _run(() async {
+        final status = await _service.check(id ?? _waiting!);
         if (status == 'pending' || status == 'expired') {
           _problem = 'This is not paid yet. You can try again.';
         }
@@ -114,15 +146,27 @@ class _PayBoxState extends State<PayBox> with WidgetsBindingObserver {
         ]),
       );
     }
+    if (s.onItsWay) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(
+              _problem ??
+                  'Your payment of ${s.money} is on its way. This way to pay can take a few days, so please do not pay again.',
+              style: GoogleFonts.inter(
+                  fontSize: 14, height: 1.4, color: Dash.text)),
+          TextButton(
+              onPressed: _busy ? null : () => _check(s.id),
+              child: Text(_busy ? 'Please wait…' : 'Check again')),
+        ]),
+      );
+    }
     final due = widget.due;
     if (due == null) return const SizedBox.shrink();
-    if (_openFor != due.currency) {
-      _openFor = due.currency;
-      _open = _service.open(due.currency);
-    }
-    return StreamBuilder<bool>(
-      stream: _open,
-      builder: (_, snap) => snap.data != true
+    return PayOnlineOpen(
+      currency: due.currency,
+      service: _service,
+      builder: (_, open) => !open
           ? const SizedBox.shrink()
           : Padding(
               padding: const EdgeInsets.only(top: 14),
@@ -145,7 +189,7 @@ class _PayBoxState extends State<PayBox> with WidgetsBindingObserver {
                     const SizedBox(height: 6),
                     Text(
                         _problem ??
-                            'Pay safely by card, Apple Pay or Google Pay on Stripe’s page. TEHCS never sees your card number.',
+                            'Pay safely on Stripe’s page, by card or another way shown there. TEHCS never sees your card number.',
                         textAlign: TextAlign.center,
                         style: GoogleFonts.inter(
                             fontSize: 12.5,

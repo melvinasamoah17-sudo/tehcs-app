@@ -2,18 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/fashion_service.dart';
+import '../../services/payment_service.dart';
 import '../../services/region_service.dart';
 import '../../services/store_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/dash_theme.dart';
+import '../../widgets/pay_box.dart';
 import '../store/store_screen.dart';
 import 'fashion_orders_screen.dart';
 import 'fashion_widgets.dart';
 
 /// Cash is only for TEHCS's own products: with sellers, TEHCS is paid first.
 List<String> fashionPayments(AppRegion r,
-        {required bool delivery, bool cash = true}) =>
+        {required bool delivery, bool cash = true, bool online = false}) =>
     [
+      if (online) payOnline,
       if (!r.isUK) ...['MTN MoMo', 'Telecel Cash', 'AirtelTigo Money'],
       'Bank transfer',
       if (cash) delivery ? 'Cash on delivery' : 'Cash on collection',
@@ -148,7 +151,10 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
               backgroundColor: Dash.plain,
               appBar: fashionBar('Your cart'),
               body: lines.isNotEmpty
-                  ? _checkout(lines)
+                  ? PayOnlineOpen(
+                      currency: currencyOf(RegionService.current),
+                      service: widget.service.payments,
+                      builder: (_, online) => _checkout(lines, online))
                   : products == null && _message == null
                       ? const Center(
                           child:
@@ -196,7 +202,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
         ),
       );
 
-  Widget _checkout(List<FashionLine> all) {
+  Widget _checkout(List<FashionLine> all, bool online) {
     final region = RegionService.current;
     final currency = currencyOf(region);
     // Changing country can leave items without a price there.
@@ -208,6 +214,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
         lines.any((l) => l.variant.qty != null && l.qty > l.variant.qty!);
     final payments = fashionPayments(region,
         delivery: _delivery,
+        online: online,
         cash: lines.every((l) => l.product.vendorId.isEmpty));
     if (!payments.contains(_payment)) {
       _payment = (_payment ?? '').startsWith('Cash') &&
@@ -312,7 +319,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-              'Nothing is charged now. We agree the final price, the payment and the delivery with you by phone or in person, then text you the details.',
+              'Nothing is charged now. We agree the final price, the payment and the delivery with you by phone or in person, then text you the details.${_payment == payOnline ? ' After that you tap Pay now in My orders.' : ''}',
               style: small),
           if (_message != null)
             Padding(

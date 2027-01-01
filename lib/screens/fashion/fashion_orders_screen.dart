@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../../services/fashion_service.dart';
+import '../../services/payment_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/dash_theme.dart';
 import '../../widgets/pay_box.dart';
@@ -35,7 +36,7 @@ class _FashionOrdersScreenState extends State<FashionOrdersScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Dash.page,
-        appBar: fashionBar('My fashion orders'),
+        appBar: fashionBar('My orders'),
         body: StreamBuilder(
           stream: _orders,
           builder: (context, s) {
@@ -49,7 +50,7 @@ class _FashionOrdersScreenState extends State<FashionOrdersScreen> {
             }
             if (s.data!.isEmpty) {
               return const FashionMessage(Icons.receipt_long_outlined,
-                  'You have no orders yet. What you buy in Fashion & Style shows here.');
+                  'You have no orders yet. What you buy in the store or in Fashion & Style shows here.');
             }
             return ListView(padding: const EdgeInsets.all(16), children: [
               for (final o in s.data!)
@@ -201,7 +202,7 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Cancel this order?'),
         content: Text(widget.manage
-            ? 'The customer will see that order ${o.ref} is cancelled.${o.stockTaken ? ' The items go back into stock.' : ''}${o.paid ? widget.seller ? ' TEHCS gives the customer the money back.' : ' It is marked as paid, so remember to give the money back.' : ''}'
+            ? 'The customer will see that order ${o.ref} is cancelled.${o.stockTaken && !o.fromStore ? ' The items go back into stock.' : ''}${o.paid ? widget.seller ? ' TEHCS gives the customer the money back.' : ' It is marked as paid, so remember to give the money back.' : ''}'
             : 'Order ${o.ref} will not be prepared.'),
         actions: [
           TextButton(
@@ -231,6 +232,7 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
   /// Saves what was agreed with the customer, and confirms a new order.
   Future<void> _agree(FashionOrder o) async {
     var last = o.payInfo;
+    if (last.isEmpty && o.payment == payOnline) last = payOnlineHow;
     if (last.isEmpty && !widget.seller && !o.payment.startsWith('Cash')) {
       try {
         last = (await widget.service.payDetailsNow())[
@@ -256,7 +258,11 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
                 deliveryFee: typed.fee,
                 agreedPrice: typed.price,
                 payInfo: payInfo),
-        isNew ? 'Order confirmed. The items are out of your stock.' : 'Saved');
+        !isNew
+            ? 'Saved'
+            : o.fromStore
+                ? 'Order confirmed. Remember to lower the stock in the store.'
+                : 'Order confirmed. The items are out of your stock.');
     if (!ok || widget.seller || !mounted) return;
     final FashionOrder? now;
     try {
@@ -381,7 +387,9 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
                   ? 'Received'
                   : o.pay.givenBack
                       ? 'Given back'
-                      : 'Not received yet'),
+                      : o.pay.onItsWay
+                          ? 'On its way'
+                          : 'Not received yet'),
           if (!widget.manage)
             PayBox(
                 kind: 'fashion',
@@ -398,6 +406,8 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
                 style: _small)
           else if (o.payInfo.isNotEmpty)
             _howToPay(o.payInfo)
+          else if (o.payment == payOnline)
+            const SizedBox.shrink()
           else if (o.status != 'placed' && o.open && !o.paid)
             StreamBuilder(
                 stream: _payDetails,
@@ -472,7 +482,10 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
                 style: _small),
           ),
         const SizedBox(height: 8),
-        if (!widget.seller && o.status != 'placed' && !o.pay.paid)
+        if (!widget.seller &&
+            o.status != 'placed' &&
+            !o.pay.paid &&
+            !o.pay.onItsWay)
           TextButton(
               onPressed: _busy ? null : () => _agree(o),
               child: const Text('Change price, delivery or payment')),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -9,6 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tehcs_app/screens/store/store_admin.dart';
 import 'package:tehcs_app/screens/store/store_cart_screen.dart';
 import 'package:tehcs_app/screens/store/store_screen.dart';
+import 'package:tehcs_app/services/fashion_service.dart';
+import 'package:tehcs_app/services/payment_service.dart';
 import 'package:tehcs_app/services/region_service.dart';
 import 'package:tehcs_app/services/store_service.dart';
 
@@ -173,6 +176,118 @@ void main() {
       expect(storeWhatsApp(AppRegion.uk, 'a&b').toString(),
           'https://wa.me/447448468070?text=a%26b');
     });
+  });
+
+  group('orders that are kept', () {
+    late FakeFirebaseFirestore db;
+    late FakeStore fake;
+    late FashionService orders;
+    setUp(() {
+      db = FakeFirebaseFirestore();
+      fake = FakeStore();
+      orders = FashionService(
+          db: db, store: fake.service, uid: () => 'u1', email: () => 'a@b.c');
+      RegionService.notifier.value = AppRegion.uk;
+    });
+    const milk = StoreProduct(
+        id: 'milk', name: 'Oat milk', priceGhs: 45.5, priceGbp: 2.5, stock: 3);
+    Future<FashionOrder> place(StoreProduct p, int n) => orders.placeStoreOrder(
+        [(product: p, quantity: n)],
+        (
+          name: 'Ama',
+          phone: '07',
+          delivery: true,
+          address: 'London',
+          payment: payOnline,
+          note: ''
+        ),
+        AppRegion.uk);
+
+    test('today’s price and stock count, not what the phone remembers',
+        () async {
+      await expectLater(place(milk, 4), throwsA(isA<FashionException>()));
+      await expectLater(
+          place(
+              const StoreProduct(id: 'milk', name: 'Oat milk', priceGbp: .01),
+              1),
+          throwsA(isA<FashionException>()));
+      await expectLater(
+          place(const StoreProduct(id: 'gone', name: 'X', priceGbp: 1), 1),
+          throwsA(isA<FashionException>()));
+      expect((await db.collection('fashion_orders').get()).docs, isEmpty);
+    });
+
+    test('an order is confirmed, then it can be paid', () async {
+      final placed = await place(milk, 2);
+      var o = (await orders.orderNow(placed.id))!;
+      expect([o.fromStore, o.what, o.category, o.itemsTotal, o.due],
+          [true, 'Store order ${o.ref}', storeShop, 5.0, null]);
+      // The same fields as firestore.rules allows.
+      final saved =
+          (await db.doc('fashion_orders/${o.id}').get()).data()!.keys.toSet();
+      expect(
+          saved.difference({
+            'ref', 'uid', 'customerName', 'customerEmail', 'phone', //
+            'vendorId', 'vendorName', 'currency', 'delivery', 'address',
+            'payment', 'note', 'items', 'itemsTotal', 'paid', 'status',
+            'history', 'createdAt'
+          }),
+          isEmpty);
+      expect(await orders.priceWarnings(o), isEmpty);
+      await db
+          .doc('fashion_orders/${o.id}')
+          .update({'items': [{...o.items.single.toMap(), 'price': .01, 'qty': 9}]});
+      expect(await orders.priceWarnings((await orders.orderNow(o.id))!),
+          hasLength(3));
+      // No stock to move: the store counts its own.
+      await orders.setStatus(o, 'confirmed', deliveryFee: 3);
+      o = (await orders.orderNow(o.id))!;
+      expect('${o.due}', '£8.00');
+      await orders.setPaid(o, true);
+      final p = (await db.collection('payments').get()).docs.single.data();
+      expect([p['category'], p['amount']], [storeShop, 800]);
+      await orders.setStatus((await orders.orderNow(o.id))!, 'cancelled');
+    });
+
+    for (final on in [true, false]) {
+      testWidgets('checkout ${on ? 'offers' : 'hides'} paying online',
+          (tester) async {
+        tester.view.physicalSize = const Size(360, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await db.doc('payment_settings/main').set({'GBP': on});
+        await fake.service.load();
+        final cart = StoreCart()..set(milk, 2);
+        final links = <Uri>[];
+        await tester.pumpWidget(MaterialApp(
+            home: StoreCartScreen(
+                service: fake.service,
+                cart: cart,
+                orders: orders,
+                openLink: (_, l) async {
+                  links.add(l);
+                  return true;
+                })));
+        await tester.pumpAndSettle();
+        expect(find.text(payOnline), on ? findsOneWidget : findsNothing);
+        if (!on) return;
+        for (final (i, t) in ['Ama', '07700900123', 'London'].indexed) {
+          await tester.enterText(find.byType(TextFormField).at(i), t);
+        }
+        await tester.tap(find.text(payOnline));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('with Pay now in My orders'), findsOneWidget);
+        await tester.tap(find.text('Send order on WhatsApp'));
+        await tester.pumpAndSettle();
+        final o = (await db.collection('fashion_orders').get()).docs.single;
+        expect([o['payment'], o['vendorName']], [payOnline, storeShop]);
+        expect(links.single.queryParameters['text'],
+            allOf(contains(o['ref']), contains('Payment: $payOnline')));
+        expect(cart.count, 0);
+        expect(find.text('Order received'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   for (final (width, scale) in [(411.0, 1.0), (320.0, 1.0), (360.0, 1.6)]) {

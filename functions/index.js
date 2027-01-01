@@ -197,7 +197,7 @@ exports.onFashionOrderCreated = onDocumentCreated(
       ...await tokensForEmails([ADMIN_EMAIL]),
       ...await tokensForUid(o.vendorId),
     ]);
-    await sendPush([...tokens], 'New fashion order',
+    await sendPush([...tokens], o.vendorId || o.vendorName !== 'Twitchempire Store' ? 'New fashion order' : 'New store order',
       `${o.customerName || 'A customer'} \u2022 order ${o.ref || ''}`,
       { type: 'fashion_order', orderId: event.params.id });
   },
@@ -216,7 +216,7 @@ exports.onFashionOrderUpdated = onDocumentUpdated(
     }
     if (before.status === o.status) return;
     const text = {
-      confirmed: 'is confirmed. Open My fashion orders to see the total and how to pay.',
+      confirmed: 'is confirmed. Open My orders to see the total and how to pay.',
       packed: 'is packed.',
       on_the_way: 'is on the way to you.',
       ready: 'is ready to collect.',
@@ -224,7 +224,7 @@ exports.onFashionOrderUpdated = onDocumentUpdated(
       cancelled: 'was cancelled.',
     }[o.status];
     if (!text) return;
-    await sendPush(await tokensForUid(o.uid), 'TEHCS Fashion & Style',
+    await sendPush(await tokensForUid(o.uid), o.vendorName === 'Twitchempire Store' ? 'Twitchempire Store' : 'TEHCS Fashion & Style',
       `Your order ${o.ref || ''} ${text}`,
       { type: 'fashion_order_update', orderId: event.params.id });
   },

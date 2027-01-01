@@ -60,7 +60,7 @@ class _AdminPanelState extends State<AdminPanel> {
     _staff: ('TEAM', 'Staff'),
     _categories: ('SERVICES', 'Categories'),
     _store: ('PRODUCTS', 'Store'),
-    _fashion: ('SHOP', 'Fashion & Style'),
+    _fashion: ('SHOP', 'Fashion & store orders'),
     _announcements: ('CUSTOMERS', 'Announcements'),
   };
 
@@ -370,7 +370,7 @@ class _AdminPanelState extends State<AdminPanel> {
 // ══════════════════════════════════════════
 // 1. OVERVIEW TAB
 // ══════════════════════════════════════════
-/// How many fashion orders still have to be confirmed.
+/// How many fashion and store orders still have to be confirmed.
 class _NewFashionOrders extends StatefulWidget {
   const _NewFashionOrders();
   @override
