@@ -110,22 +110,25 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
           region);
       widget.basket.remove(lines);
       if (!mounted) return;
-      // The order is saved; WhatsApp tells the team, like in the store.
-      try {
-        final orders = [for (final id in ids) await widget.service.orderNow(id)]
-            .whereType<FashionOrder>()
-            .toList();
-        if (orders.isNotEmpty && mounted) {
-          await widget.openLink(
-              context, storeWhatsApp(region, fashionOrderMessage(orders)));
-        }
-      } catch (_) {} // the order itself is safe
+      // The order is saved; WhatsApp is for agreeing how to pay.
+      final online = _payment == payOnline;
+      if (!online) {
+        try {
+          final orders = [for (final id in ids) await widget.service.orderNow(id)]
+              .whereType<FashionOrder>()
+              .toList();
+          if (orders.isNotEmpty && mounted) {
+            await widget.openLink(
+                context, storeWhatsApp(region, fashionOrderMessage(orders)));
+          }
+        } catch (_) {} // the order itself is safe
+      }
       if (!mounted) return;
       Navigator.pushReplacement(
           context,
           MaterialPageRoute(
               builder: (_) => FashionOrderedScreen(
-                  service: widget.service, orderIds: ids)));
+                  service: widget.service, orderIds: ids, online: online)));
       return;
     } on FashionException catch (e) {
       _message = e.message;
@@ -291,31 +294,15 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
               lines: 5,
               max: 1000),
           _heading('How would you like to pay?'),
-          FormField<String>(
+          PayWays(
             key: ValueKey('${region.code}$_delivery'),
-            validator: (_) =>
-                _payment == null ? 'Please choose how to pay.' : null,
-            builder: (state) =>
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Wrap(spacing: 8, runSpacing: 4, children: [
-                for (final p in payments)
-                  ChoiceChip(
-                    label: Text(p),
-                    selected: _payment == p,
-                    onSelected: (_) {
-                      setState(() => _payment = p);
-                      state.didChange(p);
-                    },
-                  ),
-              ]),
-              if (state.hasError)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(state.errorText!,
-                      style:
-                          GoogleFonts.inter(fontSize: 13, color: Dash.red)),
-                ),
-            ]),
+            online: online,
+            others: [
+              for (final p in payments)
+                if (p != payOnline) p
+            ],
+            value: _payment,
+            onChanged: (p) => setState(() => _payment = p),
           ),
           const SizedBox(height: 8),
           Text(
@@ -340,7 +327,11 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
                 ? null
                 : () => _order(lines, region),
             child: Text(
-                _sending ? 'Sending your order…' : 'Send order on WhatsApp'),
+                _sending
+                    ? 'Sending your order…'
+                    : _payment == payOnline
+                        ? 'Place order'
+                        : 'Send order on WhatsApp'),
           ),
         ]),
       ),
@@ -401,8 +392,14 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
 class FashionOrderedScreen extends StatelessWidget {
   final FashionService service;
   final List<String> orderIds;
+
+  /// The customer pays in the app, so nothing was sent on WhatsApp.
+  final bool online;
   const FashionOrderedScreen(
-      {super.key, required this.service, required this.orderIds});
+      {super.key,
+      required this.service,
+      required this.orderIds,
+      this.online = false});
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -421,7 +418,9 @@ class FashionOrderedScreen extends StatelessWidget {
                   color: Dash.text)),
           const SizedBox(height: 6),
           Text(
-              'Press send in WhatsApp so our team sees your order straight away. We then agree the price, payment and delivery with you by phone or in person. Follow every step in My orders.',
+              online
+                  ? 'We check your order and agree the delivery with you by phone or text. Then open My orders and tap Pay now.'
+                  : 'Press send in WhatsApp so our team sees your order straight away. We then agree the price, payment and delivery with you by phone or in person. Follow every step in My orders.',
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
                   fontSize: 14.5, height: 1.5, color: Dash.textMid)),

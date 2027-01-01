@@ -269,22 +269,34 @@ void main() {
                   return true;
                 })));
         await tester.pumpAndSettle();
-        expect(find.text(payOnline), on ? findsOneWidget : findsNothing);
+        expect(find.text('Pay by card or online'), on ? findsOneWidget : findsNothing);
         if (!on) return;
         for (final (i, t) in ['Ama', '07700900123', 'London'].indexed) {
           await tester.enterText(find.byType(TextFormField).at(i), t);
         }
-        await tester.tap(find.text(payOnline));
+        // WhatsApp shows the other ways; one of them must be chosen.
+        expect(find.text('Bank transfer'), findsNothing);
+        await tester.tap(find.text('Arrange payment on WhatsApp'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('with Pay now in My orders'), findsOneWidget);
         await tester.tap(find.text('Send order on WhatsApp'));
+        await tester.pumpAndSettle();
+        expect(find.text('Please choose one of these ways to pay.'),
+            findsOneWidget);
+        await tester.tap(find.text('Bank transfer'));
+        await tester.pumpAndSettle();
+        expect(find.text('Send order on WhatsApp'), findsOneWidget);
+        await tester.tap(find.text('Pay by card or online'));
+        await tester.pumpAndSettle();
+        expect(find.text('Bank transfer'), findsNothing);
+        expect(find.textContaining('with Pay now in My orders'), findsOneWidget);
+        await tester.tap(find.text('Place order'));
         await tester.pumpAndSettle();
         final o = (await db.collection('fashion_orders').get()).docs.single;
         expect([o['payment'], o['vendorName']], [payOnline, storeShop]);
-        expect(links.single.queryParameters['text'],
-            allOf(contains(o['ref']), contains('Payment: $payOnline')));
+        expect(links, isEmpty);
         expect(cart.count, 0);
         expect(find.text('Order received'), findsOneWidget);
+        expect(find.textContaining('tap Pay now'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }

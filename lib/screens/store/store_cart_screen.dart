@@ -142,14 +142,18 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
     }
     widget.cart.remove(lines.map((l) => l.product.id));
     if (!mounted) return;
-    // The order is saved; WhatsApp only tells the team sooner.
-    await widget.openLink(context, _message(order.ref, lines, region));
-    if (!mounted) return;
+    // The order is saved; WhatsApp is for agreeing how to pay.
+    final online = _payment == payOnline;
+    if (!online) {
+      await widget.openLink(context, _message(order.ref, lines, region));
+      if (!mounted) return;
+    }
     Navigator.pushReplacement(
         context,
         MaterialPageRoute(
             builder: (_) =>
-                FashionOrderedScreen(service: orders, orderIds: [order.id])));
+                FashionOrderedScreen(
+                    service: orders, orderIds: [order.id], online: online)));
   }
 
   Future<void> _send(List<StoreLine> lines) async {
@@ -282,7 +286,7 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
                     fontWeight: FontWeight.w700,
                     color: Dash.text)),
           ]),
-          Text('Delivery cost is agreed with you on WhatsApp.',
+          Text('The delivery cost is agreed with you by phone or text.',
               style: GoogleFonts.inter(fontSize: 13, color: Dash.textMid)),
           _heading('Delivery details'),
           _field(_name, 'Your name', max: 100, error: 'Please enter your name.'),
@@ -298,31 +302,15 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
               error: 'Please enter your delivery address.'),
           _field(_note, 'Note (optional)', lines: 3, max: 1000),
           _heading('How would you like to pay?'),
-          FormField<String>(
+          PayWays(
             key: ValueKey(region.code),
-            validator: (_) =>
-                _payment == null ? 'Please choose how to pay.' : null,
-            builder: (state) =>
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Wrap(spacing: 8, runSpacing: 4, children: [
-                for (final p in payments)
-                  ChoiceChip(
-                    label: Text(p),
-                    selected: _payment == p,
-                    onSelected: (_) {
-                      setState(() => _payment = p);
-                      state.didChange(p);
-                    },
-                  ),
-              ]),
-              if (state.hasError)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(state.errorText!,
-                      style:
-                          GoogleFonts.inter(fontSize: 13, color: Dash.red)),
-                ),
-            ]),
+            online: online,
+            others: [
+              for (final p in payments)
+                if (p != payOnline) p
+            ],
+            value: _payment,
+            onChanged: (p) => setState(() => _payment = p),
           ),
           const SizedBox(height: 8),
           Text(
@@ -346,9 +334,17 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
             style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFF15803D),
                 padding: const EdgeInsets.symmetric(vertical: 14)),
-            icon: const Icon(Icons.send_rounded, size: 19),
+            icon: Icon(
+                _payment == payOnline
+                    ? Icons.check_rounded
+                    : Icons.send_rounded,
+                size: 19),
             label: Text(
-                _sending ? 'Sending your order…' : 'Send order on WhatsApp'),
+                _sending
+                    ? 'Sending your order…'
+                    : _payment == payOnline
+                        ? 'Place order'
+                        : 'Send order on WhatsApp'),
           ),
         ]),
       ),

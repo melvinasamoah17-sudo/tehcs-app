@@ -396,6 +396,7 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
                 id: o.id,
                 state: o.pay,
                 due: o.due,
+                name: 'order ${o.ref}',
                 service: widget.service.payments),
           if (widget.manage && o.fromSeller && o.paid)
             _row('Money to the seller',

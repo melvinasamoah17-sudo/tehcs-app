@@ -571,7 +571,10 @@ class _BookingCard extends StatelessWidget {
                 kind: 'booking',
                 id: booking.id,
                 state: booking.pay,
-                due: booking.due),
+                due: booking.due,
+                name: booking.date.isEmpty
+                    ? 'booking'
+                    : 'booking on ${booking.date}'),
 
             // ── Progress bar (not cancelled) ──
             if (booking.status != 'cancelled') ...[

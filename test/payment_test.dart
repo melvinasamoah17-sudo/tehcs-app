@@ -96,15 +96,17 @@ void main() {
             due: const Money(2500, 'GBP'),
             service: PaymentService(db: db, uid: () => 'u1')));
     expect(find.byType(FilledButton), findsNothing);
+    expect(find.text('Arrange payment on WhatsApp'), findsOneWidget);
     await db.doc('payment_settings/main').set({'GBP': true});
     await t.pumpAndSettle();
-    expect(find.text('Pay £25.00 now'), findsOneWidget);
+    expect(find.text('Pay £25.00 now by card'), findsOneWidget);
   });
 
   testWidgets('paying opens the page and checks when the customer is back',
       (t) async {
     await db.doc('payment_settings/main').set({'GBP': true});
     final calls = <String>[];
+    final links = <Uri>[];
     var status = 'pending';
     await show(
         t,
@@ -114,6 +116,11 @@ void main() {
             id: 'b',
             state: const PayState(),
             due: const Money(2500, 'GBP'),
+            name: 'order ABC234',
+            openLink: (_, l) async {
+              links.add(l);
+              return true;
+            },
             service: PaymentService(
                 db: db,
                 uid: () => 'u1',
@@ -127,6 +134,10 @@ void main() {
                       ? {'url': 'https://checkout/x', 'paymentId': 'p1'}
                       : {'status': status};
                 })));
+    await t.tap(find.text('Arrange payment on WhatsApp'));
+    expect(links.single.path, '/447448468070');
+    expect(links.single.queryParameters['text'],
+        contains('pay £25.00 for my order ABC234'));
     await t.tap(find.byType(FilledButton));
     await t.pumpAndSettle();
     expect(calls,
