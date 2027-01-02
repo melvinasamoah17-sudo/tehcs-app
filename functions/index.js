@@ -5,6 +5,7 @@ const admin = require('firebase-admin');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { bookingNews, ownerNews, placeNews, payoutNews, complaintNews, reviewNews, ratingOf } = require('./stays');
+const { orderNews } = require('./market');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -254,7 +255,7 @@ exports.onFashionSellerUpdated = onDocumentUpdated(
 // ─────────────────────────────────────────────────────────
 // TEHCS STAYS: who is told what is in stays.js
 // ─────────────────────────────────────────────────────────
-const stayAlerts = (path, news, also = async () => {}) => onDocumentWritten(
+const alertsFor = (type) => (path, news, also = async () => {}) => onDocumentWritten(
   { document: path, region: FIRESTORE_REGION },
   async (event) => {
     const before = event.data.before.exists ? event.data.before.data() : null;
@@ -262,10 +263,13 @@ const stayAlerts = (path, news, also = async () => {}) => onDocumentWritten(
     await also(after ?? before);
     for (const n of news(event.params.id, before, after)) {
       const tokens = n.to === 'admin' ? await tokensForEmails([ADMIN_EMAIL]) : await tokensForUid(n.to);
-      await sendPush(tokens, n.title, n.body, { type: 'stay', id: event.params.id });
+      await sendPush(tokens, n.title, n.body, { type, id: event.params.id });
     }
   },
 );
+const stayAlerts = alertsFor('stay');
+// Twitch African Market, with the texts in market.js.
+exports.onMarketOrder = alertsFor('market')('market_orders/{id}', (_, before, after) => orderNews(before, after));
 exports.onStayBooking = stayAlerts('stay_bookings/{id}', (_, before, after) => bookingNews(before, after));
 exports.onStayOwner = stayAlerts('stay_owners/{id}', ownerNews);
 exports.onStayPlace = stayAlerts('stay_properties/{id}', (_, before, after) => placeNews(before, after));

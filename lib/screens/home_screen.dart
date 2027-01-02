@@ -20,6 +20,9 @@ import 'construction/construction_home_screen.dart';
 import 'construction/quote_sheet.dart';
 import 'booking_screen.dart';
 import 'services_screen.dart';
+import '../services/market_service.dart';
+import 'market/market_home_screen.dart';
+import 'market/market_widgets.dart' show kMarketColor;
 import 'stays/stay_widgets.dart' show kStayColor;
 import 'stays/stays_home_screen.dart';
 import 'store/store_screen.dart';
@@ -86,6 +89,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// TEHCS Stays shows only after the admin switched it on.
   StaySettings _stays = const StaySettings();
   StreamSubscription<StaySettings>? _staysFeed;
+
+  /// The same for Twitch African Market.
+  bool _market = false, _marketOrders = false;
+  StreamSubscription<MarketSettings>? _marketFeed;
 
   String get _greeting {
     final h = DateTime.now().hour;
@@ -260,6 +267,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _staysFeed = StayService.instance.settings().listen((s) {
       if (mounted) setState(() => _stays = s);
     });
+    _marketFeed = MarketService.instance.settings().listen((s) {
+      if (mounted) setState(() => _market = s.open);
+    });
+    MarketService.instance.hasOrders().then((yes) {
+      if (mounted) setState(() => _marketOrders = yes);
+    });
     final db = FirebaseFirestore.instance;
     _statChats = db.collection('chats').where('uid', isEqualTo: uid).snapshots();
     _statBookings =
@@ -272,6 +285,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _searchCtrl.dispose();
     _notices?.dispose();
     _staysFeed?.cancel();
+    _marketFeed?.cancel();
     super.dispose();
   }
 
@@ -570,6 +584,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   MaterialPageRoute(
                       builder: (_) => const FashionOrdersScreen()))),
           item(Icons.storefront_outlined, 'Store', () => openStore(context)),
+          if (_market)
+            item(Icons.shopping_basket_outlined, 'Twitch African Market',
+                () => openMarket(context)),
+          if (_market || _marketOrders)
+            item(Icons.receipt_outlined, 'My market orders',
+                () => openMarketOrders(context)),
           if (_stays.open)
             item(Icons.home_work_outlined, 'TEHCS Stays',
                 () => openStays(context)),
@@ -681,6 +701,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? 'Shop the look'
                   : '${ServicesScreen.countFor(_divisionCategory(d['id'] as String))} services',
           onTap: () => _openDivision(d),
+        ),
+      if (_market)
+        _CategoryTile(
+          icon: Icons.shopping_basket_rounded,
+          color: kMarketColor,
+          title: 'African Market',
+          caption: 'Groceries in Accra',
+          onTap: () => openMarket(context),
         ),
       if (_stays.open)
         _CategoryTile(

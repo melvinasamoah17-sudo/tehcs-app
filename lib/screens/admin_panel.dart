@@ -22,6 +22,8 @@ import '../widgets/admin_insights.dart';
 import 'fashion/fashion_manage.dart';
 import 'fashion/fashion_widgets.dart';
 import 'staff/staff_attendance.dart';
+import 'market/market_home_screen.dart';
+import 'market/market_widgets.dart' show kMarketColor;
 import 'stays/stay_widgets.dart' show kStayColor;
 import 'stays/stays_home_screen.dart';
 import 'store/store_admin.dart';
@@ -54,8 +56,8 @@ class _AdminPanelState extends State<AdminPanel> {
   static const _finance = 4, _staff = 5, _categories = 6, _store = 7;
   static const _announcements = 8, _fashion = 9;
 
-  /// Not a page of the panel: opens what customers will see.
-  static const _stays = 10;
+  /// Not pages of the panel: these open what customers will see.
+  static const _stays = 10, _market = 11;
 
   static const _pageTitles = {
     _bookings: ('MANAGE', 'Bookings'),
@@ -203,6 +205,12 @@ class _AdminPanelState extends State<AdminPanel> {
                 'TEHCS Stays preview',
                 kStayColor
               ),
+              (
+                _market,
+                Icons.shopping_basket_rounded,
+                'African Market preview',
+                kMarketColor
+              ),
             ])
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 4),
@@ -228,6 +236,8 @@ class _AdminPanelState extends State<AdminPanel> {
     );
     if (page == _stays) {
       if (mounted) openStays(context, preview: true);
+    } else if (page == _market) {
+      if (mounted) openMarket(context, preview: true);
     } else if (page != null) {
       _go(page);
     }
