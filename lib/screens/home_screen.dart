@@ -573,6 +573,9 @@ class _HomeScreenState extends State<HomeScreen> {
           if (_stays.open)
             item(Icons.home_work_outlined, 'TEHCS Stays',
                 () => openStays(context)),
+          if (_stays.open)
+            item(Icons.luggage_outlined, 'My stays',
+                () => openMyStays(context, _stays)),
           if (_stays.ownersOpen)
             item(Icons.add_home_outlined, 'List your property',
                 () => openStayOwner(context)),

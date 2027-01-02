@@ -6,12 +6,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tehcs_app/screens/stays/my_stays_screen.dart';
+import 'package:tehcs_app/screens/stays/stay_book_screen.dart';
+import 'package:tehcs_app/screens/stays/stay_calendar.dart';
 import 'package:tehcs_app/screens/stays/stay_form.dart';
 import 'package:tehcs_app/screens/stays/stay_owner_screen.dart';
 import 'package:tehcs_app/screens/stays/stay_screen.dart';
 import 'package:tehcs_app/screens/stays/stays_home_screen.dart';
 import 'package:tehcs_app/services/place_search.dart';
 import 'package:tehcs_app/services/region_service.dart';
+import 'package:tehcs_app/services/stay_booking.dart';
 import 'package:tehcs_app/services/stay_service.dart';
 
 const _owner = StayOwner(id: 'ama', name: 'Ama Homes', status: 'approved');
@@ -195,6 +199,162 @@ void main() {
     expect(stayMoney(100, 'NGN'), 'NGN 100');
   });
 
+  StayDates inDays(int a, int b) => StayDates(
+      stayToday().add(Duration(days: a)), stayToday().add(Duration(days: b)));
+  Future<void> ask(StayProperty p, StayDates d) =>
+      stays.request(p, const StaySettings(), d,
+          guests: 2,
+          name: 'Efua',
+          phone: '0241234567',
+          note: 'Late',
+          total: stayTotal(p, const StaySettings(), d.nights)!);
+
+  test('the price follows the length of stay', () {
+    const off = StaySettings(), on = StaySettings(monthly: true);
+    double? cost(List<String> lengths, int n, [StaySettings s = off]) =>
+        stayTotal(
+            StayProperty.fromMap('', {..._flat.toMap(), 'lengths': lengths}),
+            s,
+            n);
+    expect(cost(['short'], 3), 1350);
+    expect(cost(['short'], 28), null);
+    expect(cost(['short', 'weekly'], 6), 2700);
+    expect(cost(['short', 'weekly'], 7), 2800);
+    expect(cost(['short', 'weekly'], 10), 4000);
+    expect(cost(['weekly'], 5), null);
+    expect(cost(['extended'], 13), null);
+    expect(cost(['extended'], 35), 14000);
+    expect(cost(['extended', 'monthly'], 30), 12000);
+    expect(cost(['extended', 'monthly'], 30, on), 9500);
+    final two = StayProperty.fromMap('', {..._flat.toMap(), 'minNights': 2});
+    expect(stayTotal(two, off, 1), null);
+    expect(stayWhyNot(two, off, 1), contains('at least 2'));
+  });
+
+  test('nights are days, also when the clock changes', () {
+    final d = StayDates(stayParse('2027-03-27')!, stayParse('2027-03-30')!);
+    expect(d.list, ['2027-03-27', '2027-03-28', '2027-03-29']);
+    // Arriving on the day another guest leaves is fine.
+    expect(d.free({'2027-03-26', '2027-03-30'}), true);
+    expect(d.free({'2027-03-29'}), false);
+  });
+
+  test('a request keeps the phone away from the owner', () async {
+    final p = await add();
+    user = 'efua';
+    await ask(p, inDays(10, 13));
+    final b = await only('stay_bookings');
+    expect([b['status'], b['ownerId'], b['nights'], b['total']],
+        ['requested', 'ama', 3, 1350]);
+    expect(b.values.join(), isNot(contains('0241234567')));
+    expect((await only('stay_contacts'))['phone'], '0241234567');
+    expect((await stays.myStays().first).single.coming, true);
+
+    // Nights that went in the meantime, and a new price.
+    await db.doc('stay_calendar/${p.id}').set({
+      'booked': {stayIso(inDays(11, 12).from): 'x'}
+    });
+    await expectLater(ask(p, inDays(10, 13)), throwsA(isA<StayException>()));
+    await ask(p, inDays(12, 13));
+    await db.doc('stay_properties/${p.id}').update({'nightly': 999});
+    await expectLater(ask(p, inDays(12, 13)), throwsA(isA<StayException>()));
+    // The owner can't remove a place with guests.
+    user = 'ama';
+    await expectLater(stays.delete(p), throwsA(isA<StayException>()));
+    expect((await db.collection('stay_properties').get()).docs, hasLength(1));
+  });
+
+  testWidgets('a guest finds free dates and asks for a stay', (t) async {
+    final p = await add();
+    await set({'open': true});
+    user = 'efua';
+    await db.doc('clients/efua').set({'name': 'Efua', 'phone': '0241234567'});
+    final start = DateTime.utc(stayToday().year, stayToday().month + 1);
+    String on(int day) => stayIso(start.add(Duration(days: day - 1)));
+    await db.doc('stay_calendar/${p.id}').set({
+      'booked': {on(10): 'x'}
+    });
+    await open(t, StaysHomeScreen(service: stays));
+    Future<void> tap(Finder f) async {
+      await t.tap(f);
+      await settle(t);
+    }
+
+    Future<void> choose(int a, int b) async {
+      await tap(find.byIcon(Icons.calendar_month_outlined));
+      if (find.byKey(ValueKey(on(a))).evaluate().isEmpty) {
+        await tap(find.byTooltip('Next month'));
+      }
+      await tap(find.byKey(ValueKey(on(a))));
+      await tap(find.byKey(ValueKey(on(b))));
+      await tap(find.text('Use these dates'));
+    }
+
+    await choose(8, 12);
+    expect(find.textContaining('No place here fits'), findsOneWidget);
+    await choose(11, 13);
+    expect(find.textContaining('for 2 nights', findRichText: true),
+        findsOneWidget);
+    await tap(find.text(_flat.title));
+    await tap(find.text('Choose dates'));
+    expect(find.text('GH₵ 900'), findsOneWidget);
+    // Across the taken night, then up to it.
+    await tap(find.byKey(ValueKey(on(8))));
+    await tap(find.byKey(ValueKey(on(12))));
+    expect(find.textContaining('Some nights in between'), findsOneWidget);
+    await tap(find.byKey(ValueKey(on(10))));
+    expect(find.text('GH₵ 900'), findsOneWidget);
+    await tap(find.text('Send request'));
+    expect(find.textContaining('Your request was sent'), findsOneWidget);
+    expect(find.text('Waiting for TEHCS'), findsOneWidget);
+    final d = (await db.collection('stay_bookings').get()).docs.single;
+    expect([d['checkIn'], d['checkOut']], [on(8), on(10)]);
+
+    await d.reference.update({
+      'status': 'confirmed',
+      'address': 'Flat 2, 1 Oxford Street',
+      'payInfo': 'MoMo 055'
+    });
+    await settle(t);
+    expect(find.text('Flat 2, 1 Oxford Street'), findsOneWidget);
+    expect(find.text('MoMo 055'), findsOneWidget);
+    await tap(find.text('Cancel'));
+    expect(find.textContaining('You get back half').evaluate().length +
+        find.textContaining('everything you paid').evaluate().length +
+        find.textContaining('too late').evaluate().length, 1);
+    await tap(find.text('Cancel the stay'));
+    expect(find.text('You asked to cancel'), findsOneWidget);
+    expect((await only('stay_bookings'))['cancelAskedAt'], isNotNull);
+  });
+
+  testWidgets('the owner answers, and closes nights', (t) async {
+    await db.doc('stay_owners/ama').set({'name': 'Ama', 'status': 'approved'});
+    final p = await add();
+    user = 'efua';
+    await ask(p, inDays(10, 12));
+    user = 'ama';
+    await open(t, StayOwnerScreen(service: stays));
+    await t.tap(find.text('1 guest waits for your answer'));
+    await settle(t);
+    expect(find.text('Guest: Efua'), findsOneWidget);
+    expect(find.textContaining('0241234567'), findsNothing);
+    await t.tap(find.text('Yes, it is free'));
+    await settle(t);
+    expect((await only('stay_bookings'))['ownerSays'], 'yes');
+
+    await t.pumpWidget(const SizedBox());
+    await open(t, StayOwnerCalendar(property: p, service: stays));
+    await t.tap(find.byTooltip('Next month'));
+    await settle(t);
+    final night = stayIso(DateTime.utc(stayToday().year, stayToday().month + 1, 9));
+    await t.tap(find.byKey(ValueKey(night)));
+    await settle(t);
+    expect((await stays.taken([p.id]))[p.id], {night});
+    await t.tap(find.byKey(ValueKey(night)));
+    await settle(t);
+    expect((await stays.taken([p.id]))[p.id], isEmpty);
+  });
+
   testWidgets('customers see nothing until it opens, the admin can look',
       (t) async {
     await add();
@@ -229,7 +389,7 @@ void main() {
     await settle(t);
     await t.tap(find.text(_flat.title));
     await settle(t);
-    expect(find.text('Ask TEHCS about this place'), findsOneWidget);
+    expect(find.text('Choose dates'), findsOneWidget);
     expect(find.text('Backup power'), findsOneWidget);
     expect(find.textContaining('Oxford'), findsNothing);
   });
@@ -345,12 +505,18 @@ void main() {
     await set({'open': true, 'ownersOpen': true, 'monthly': true});
     final p = await add();
     await db.doc('stay_owners/ama').set({'name': 'Ama', 'status': 'approved'});
+    await ask(p, inDays(10, 12));
     const on = StaySettings(open: true, ownersOpen: true, monthly: true);
     for (final page in [
       StaysHomeScreen(service: stays),
       StayScreen(property: p, settings: on),
       StayOwnerScreen(service: stays),
       StayForm(service: stays, owner: _owner, settings: on, property: p),
+      StayBookScreen(
+          service: stays, property: p, settings: on, dates: inDays(10, 19)),
+      MyStaysScreen(service: stays, settings: on, justSent: true),
+      StayRequestsScreen(service: stays),
+      StayOwnerCalendar(property: p, service: stays),
     ]) {
       await t.pumpWidget(const SizedBox());
       await open(t, page, size: const Size(320, 568), scale: 1.6);

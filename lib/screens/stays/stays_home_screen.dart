@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/region_service.dart';
+import '../../services/stay_booking.dart';
 import '../../services/stay_service.dart';
 import '../../theme/dash_theme.dart';
 import '../fashion/fashion_widgets.dart' show FashionStepper;
+import 'my_stays_screen.dart';
+import 'stay_calendar.dart';
 import 'stay_owner_screen.dart';
 import 'stay_screen.dart';
 import 'stay_widgets.dart';
@@ -12,6 +15,10 @@ import 'stay_widgets.dart';
 void openStays(BuildContext context, {bool preview = false}) => Navigator.push(
     context,
     MaterialPageRoute(builder: (_) => StaysHomeScreen(preview: preview)));
+
+void openMyStays(BuildContext context, StaySettings settings) => Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => MyStaysScreen(settings: settings)));
 
 void openStayOwner(BuildContext context) => Navigator.push(context,
     MaterialPageRoute(builder: (_) => const StayOwnerScreen()));
@@ -39,6 +46,10 @@ class _StaysHomeScreenState extends State<StaysHomeScreen> {
   String? _error;
   int _guests = 2;
   String? _length;
+  StayDates? _dates;
+
+  /// The nights that are gone, by place. Only looked up once dates are chosen.
+  Map<String, Set<String>>? _taken;
   int _asked = 0;
 
   @override
@@ -69,9 +80,15 @@ class _StaysHomeScreenState extends State<StaysHomeScreen> {
               : await _service.find(cityId: where);
       // A city the admin closed takes its places with it.
       final open = {for (final c in cities) c.id};
+      final list = [...found.where((p) => open.contains(p.cityId))];
+      final taken = _dates == null
+          ? null
+          : await _service.taken([for (final p in list) p.id]);
       if (mounted && mine == _asked) {
-        setState(() =>
-            _found = [...found.where((p) => open.contains(p.cityId))]);
+        setState(() {
+          _found = list;
+          _taken = taken;
+        });
       }
     } catch (e) {
       if (mounted && mine == _asked) {
@@ -133,6 +150,21 @@ class _StaysHomeScreenState extends State<StaysHomeScreen> {
                     _hero(),
                     _search(settings),
                     ..._results(settings),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                              foregroundColor: stayInk,
+                              padding: const EdgeInsets.all(14)),
+                          onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => MyStaysScreen(
+                                      service: _service,
+                                      settings: settings))),
+                          icon: const Icon(Icons.luggage_outlined),
+                          label: const Text('My stays')),
+                    ),
                     if (settings.ownersOpen) _let(),
                   ]),
             );
@@ -175,6 +207,32 @@ class _StaysHomeScreenState extends State<StaysHomeScreen> {
                   _load();
                 },
               ),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                        foregroundColor: stayInk,
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.all(14)),
+                    onPressed: () async {
+                      final d = await pickStayDates(context, _dates);
+                      if (d == null || !mounted) return;
+                      _dates = d;
+                      _load();
+                    },
+                    icon: const Icon(Icons.calendar_month_outlined),
+                    label: Text(_dates == null ? 'Any dates' : '$_dates')),
+              ),
+              if (_dates != null)
+                IconButton(
+                    tooltip: 'Any dates',
+                    onPressed: () {
+                      _dates = null;
+                      _load();
+                    },
+                    icon: const Icon(Icons.close_rounded)),
+            ]),
             const SizedBox(height: 10),
             Row(children: [
               Expanded(
@@ -222,7 +280,10 @@ class _StaysHomeScreenState extends State<StaysHomeScreen> {
         if (p.guests >= _guests &&
             (_length == null
                 ? p.offered(settings).isNotEmpty
-                : p.offered(settings).contains(_length)))
+                : p.offered(settings).contains(_length)) &&
+            (_dates == null ||
+                (_dates!.free(_taken?[p.id] ?? const {}) &&
+                    stayTotal(p, settings, _dates!.nights) != null)))
           p
     ];
     if (list.isEmpty) {
@@ -231,7 +292,7 @@ class _StaysHomeScreenState extends State<StaysHomeScreen> {
             Icons.search_off_rounded,
             _found!.isEmpty
                 ? 'There are no places here yet. Try another city.'
-                : 'No place here fits. Try fewer guests or another length of stay.')
+                : 'No place here fits. Try other dates, fewer guests or another length of stay.')
       ];
     }
     return [
@@ -241,11 +302,22 @@ class _StaysHomeScreenState extends State<StaysHomeScreen> {
           child: StayCard(
               property: p,
               settings: settings,
+              total: _dates == null
+                  ? null
+                  : (
+                      nights: _dates!.nights,
+                      price: stayTotal(p, settings, _dates!.nights)!
+                    ),
               onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
                       builder: (_) =>
-                          StayScreen(property: p, settings: settings)))),
+                          StayScreen(
+                              property: p,
+                              settings: settings,
+                              service: _service,
+                              dates: _dates,
+                              guests: _guests)))),
         )
     ];
   }

@@ -114,6 +114,9 @@ class StayCard extends StatelessWidget {
   final StaySettings settings;
   final VoidCallback onTap;
 
+  /// What the chosen dates cost, instead of the prices by night.
+  final ({int nights, double price})? total;
+
   /// Extra lines under the place, for the owner's own list.
   final Widget? below;
   const StayCard(
@@ -121,6 +124,7 @@ class StayCard extends StatelessWidget {
       required this.property,
       required this.settings,
       required this.onTap,
+      this.total,
       this.below});
 
   @override
@@ -157,7 +161,20 @@ class StayCard extends StatelessWidget {
                           const SizedBox(height: 6),
                           Text(property.rooms, style: staySmall),
                           const SizedBox(height: 10),
-                          StayPrices(property, settings),
+                          if (total == null)
+                            StayPrices(property, settings)
+                          else
+                            Text.rich(TextSpan(children: [
+                              TextSpan(
+                                  text: stayMoney(
+                                      total!.price, property.currency),
+                                  style: stayTitle()),
+                              TextSpan(
+                                  text: total!.nights == 1
+                                      ? ' for 1 night'
+                                      : ' for ${total!.nights} nights',
+                                  style: stayBody),
+                            ])),
                         ]),
                   ),
                 ]),

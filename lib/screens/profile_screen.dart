@@ -318,8 +318,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       final db = FirebaseFirestore.instance;
       // Chat thread (any length), voice-note files and call records.
-      await ChatService.deleteAllForAccount(user.uid);
       await StayService.instance.deleteAllMine();
+      await ChatService.deleteAllForAccount(user.uid);
       final batch = db.batch();
       batch.delete(db.collection('clients').doc(user.uid));
       batch.delete(db.collection('device_tokens').doc(user.uid));
@@ -335,6 +335,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       say(e.code == 'requires-recent-login'
           ? 'For security, please sign out and sign in again, then delete your account.'
           : 'Could not delete your account. Please try again.');
+    } on StayException catch (e) {
+      say(e.message);
     } catch (_) {
       say('Could not delete your account. Please try again.');
     }

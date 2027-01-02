@@ -6,6 +6,8 @@ import '../../services/stay_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/dash_theme.dart';
 import '../fashion/fashion_widgets.dart' show fashionChat;
+import 'my_stays_screen.dart';
+import 'stay_calendar.dart';
 import 'stay_form.dart';
 import 'stay_screen.dart';
 import 'stay_widgets.dart';
@@ -31,6 +33,7 @@ class _StayOwnerScreenState extends State<StayOwnerScreen> {
   late final _me = _service.me();
   late final _settings = _service.settings();
   late final _mine = _service.mine();
+  late final _guests = _service.forMyPlaces();
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _phone = TextEditingController();
@@ -134,6 +137,31 @@ class _StayOwnerScreenState extends State<StayOwnerScreen> {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
               children: [
                 Text(settings.commission, style: stayBody),
+                const SizedBox(height: 12),
+                StreamBuilder(
+                  stream: _guests,
+                  builder: (context, g) {
+                    final waiting = (g.data ?? const [])
+                        .where((b) =>
+                            b.status == 'requested' &&
+                            !b.tooLate &&
+                            b.ownerSays.isEmpty)
+                        .length;
+                    return FilledButton.icon(
+                        style: stayButton(),
+                        onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) =>
+                                    StayRequestsScreen(service: _service))),
+                        icon: const Icon(Icons.luggage_outlined),
+                        label: Text(waiting == 0
+                            ? 'Guests at my places'
+                            : waiting == 1
+                                ? '1 guest waits for your answer'
+                                : '$waiting guests wait for your answer'));
+                  },
+                ),
                 const SizedBox(height: 16),
                 if (list.isEmpty)
                   const FashionMessage(Icons.add_home_outlined,
@@ -177,6 +205,14 @@ class _StayOwnerScreenState extends State<StayOwnerScreen> {
             TextButton(
                 onPressed: () => _edit(me, settings, p),
                 child: const Text('Edit')),
+            if (p.status == 'approved')
+              TextButton(
+                  onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => StayOwnerCalendar(
+                              property: p, service: _service))),
+                  child: const Text('Calendar')),
             if (p.status == 'approved')
               TextButton(
                   onPressed: () => stayDo(

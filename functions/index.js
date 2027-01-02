@@ -1,9 +1,10 @@
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
-const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const zlib = require('zlib');
+const { bookingNews, ownerNews, placeNews } = require('./stays');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -249,6 +250,24 @@ exports.onFashionSellerUpdated = onDocumentUpdated(
       'Open Fashion & Style, then Sell with us, to add your products.', { type: 'fashion_seller' });
   },
 );
+
+// ─────────────────────────────────────────────────────────
+// TEHCS STAYS: who is told what is in stays.js
+// ─────────────────────────────────────────────────────────
+const stayAlerts = (path, news) => onDocumentWritten(
+  { document: path, region: FIRESTORE_REGION },
+  async (event) => {
+    const before = event.data.before.exists ? event.data.before.data() : null;
+    const after = event.data.after.exists ? event.data.after.data() : null;
+    for (const n of news(event.params.id, before, after)) {
+      const tokens = n.to === 'admin' ? await tokensForEmails([ADMIN_EMAIL]) : await tokensForUid(n.to);
+      await sendPush(tokens, n.title, n.body, { type: 'stay', id: event.params.id });
+    }
+  },
+);
+exports.onStayBooking = stayAlerts('stay_bookings/{id}', (_, before, after) => bookingNews(before, after));
+exports.onStayOwner = stayAlerts('stay_owners/{id}', ownerNews);
+exports.onStayPlace = stayAlerts('stay_properties/{id}', (_, before, after) => placeNews(before, after));
 
 // ─────────────────────────────────────────────────────────
 // VOICE / VIDEO CALLS (Agora)

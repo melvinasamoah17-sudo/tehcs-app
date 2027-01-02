@@ -506,7 +506,99 @@ service cloud.firestore {
                 && !changed().hasAny(['ownerId', 'ownerName', 'ownerOk', 'createdAt'])
                 && request.resource.data.keys().hasOnly(resource.data.keys()))));
       allow delete: if isAdmin() ||
-        (request.auth != null && resource.data.ownerId == request.auth.uid);
+        (request.auth != null && resource.data.ownerId == request.auth.uid
+          && noGuests(docId));
+    }
+
+    // Which nights of a place are gone. 'booked' (night -> booking) is written
+    // by the admin, in one step with confirming a booking, so a night can only
+    // be given once. 'blocked' are nights the owner keeps.
+    function noGuests(id) {
+      let at = /databases/$(database)/documents/stay_calendar/$(id);
+      return !exists(at) ||
+        get(at).data.get('bookedUntil', timestamp.value(0)) < request.time;
+    }
+    match /stay_calendar/{docId} {
+      function myPlace() {
+        return request.auth != null &&
+          get(/databases/$(database)/documents/stay_properties/$(docId)).data.ownerId == request.auth.uid;
+      }
+      function validBlocked() {
+        return request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.blocked is list
+          && request.resource.data.blocked.size() <= 1000;
+      }
+      allow read: if request.auth != null;
+      allow create: if isAdmin() || (myPlace() && validBlocked()
+        && request.resource.data.keys().hasOnly(['ownerId', 'blocked']));
+      allow update: if isAdmin() || (myPlace() && validBlocked()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['ownerId', 'blocked']));
+      allow delete: if isAdmin() || (myPlace() && noGuests(docId));
+    }
+
+    // Bookings. Guests ask, the admin confirms. The owner only says whether
+    // the dates are free, and never sees the guest's phone or email.
+    match /stay_bookings/{docId} {
+      function place() {
+        return get(/databases/$(database)/documents/stay_properties/$(request.resource.data.propertyId)).data;
+      }
+      function validRequest() {
+        let d = request.resource.data;
+        let p = place();
+        return d.uid == request.auth.uid && d.status == 'requested'
+          && d.createdAt == request.time
+          && d.keys().hasOnly(['ref', 'uid', 'guestName', 'propertyId',
+               'ownerId', 'title', 'city', 'image', 'currency', 'checkIn',
+               'checkOut', 'nights', 'guests', 'total', 'note', 'status',
+               'createdAt', 'updatedAt'])
+          && p.status == 'approved' && p.active == true && p.ownerOk == true
+          && d.ownerId == p.ownerId && d.title == p.title && d.city == p.city
+          && d.currency == p.currency
+          && d.guests is int && d.guests >= 1 && d.guests <= p.guests
+          && d.nights is int && d.nights >= p.minNights && d.nights <= 365
+          && d.checkIn is string && d.checkIn.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && d.checkOut is string && d.checkOut.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && d.total is number && d.total > 0
+          && d.guestName is string && d.guestName.size() > 0 && d.guestName.size() <= 100
+          && d.note is string && d.note.size() <= 1000
+          && d.ref is string && d.ref.size() <= 12
+          && d.image is string && d.image.size() <= 1000;
+      }
+      function changed() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+      allow create: if request.auth != null && validRequest()
+        && (isAdmin() || stayOn('open'));
+      allow read: if isAdmin() || (request.auth != null &&
+        (resource.data.uid == request.auth.uid ||
+         resource.data.ownerId == request.auth.uid));
+      allow update: if isAdmin() || (request.auth != null && (
+        (resource.data.uid == request.auth.uid && (
+          (resource.data.status == 'requested'
+            && request.resource.data.status == 'cancelled'
+            && changed().hasOnly(['status', 'updatedAt'])) ||
+          (resource.data.status == 'confirmed'
+            && request.resource.data.status == 'cancel_asked'
+            && request.resource.data.cancelAskedAt == request.time
+            && changed().hasOnly(['status', 'cancelAskedAt', 'updatedAt'])))) ||
+        (resource.data.ownerId == request.auth.uid
+          && resource.data.status == 'requested'
+          && request.resource.data.ownerSays in ['yes', 'no']
+          && changed().hasOnly(['ownerSays', 'updatedAt']))));
+      allow delete: if isAdmin();
+    }
+    match /stay_contacts/{docId} {
+      allow read: if isAdmin() ||
+        (request.auth != null && resource.data.uid == request.auth.uid);
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'phone', 'email'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 30
+        && request.resource.data.email == request.auth.token.email
+        && getAfter(/databases/$(database)/documents/stay_bookings/$(docId)).data.uid == request.auth.uid;
+      allow update, delete: if isAdmin();
     }
 
     // The exact address, apart from the rest because customers can't see it.

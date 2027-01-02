@@ -7,6 +7,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 
 import 'place_search.dart';
+import 'stay_booking.dart';
 
 // TEHCS Stays: places to stay, their owners and the cities. The management
 // site (manage/stays.js) uses the same data: keep the two in step.
@@ -25,16 +26,16 @@ const stayFacilities = [
 
 /// The kinds of stay an owner can offer, and the price each one needs.
 const stayLengths = {
-  'short': (name: 'Short stays', hint: 'By the night', price: 'nightly'),
-  'weekly': (name: 'Weekly stays', hint: 'One week or more', price: 'weekly'),
+  'short': (name: 'Short stays', hint: 'By the night, up to 27 nights', price: 'nightly'),
+  'weekly': (name: 'Weekly stays', hint: '7 to 27 nights', price: 'weekly'),
   'extended': (
     name: 'Extended stays',
-    hint: 'Several weeks',
+    hint: '14 nights or more, at the weekly price',
     price: 'weekly'
   ),
   'monthly': (
     name: 'Monthly furnished rentals',
-    hint: 'By the month',
+    hint: '30 nights or more',
     price: 'monthly'
   ),
 };
@@ -349,6 +350,10 @@ class StayService {
       _db.collection('stay_properties');
   CollectionReference<Map<String, dynamic>> get _private =>
       _db.collection('stay_private');
+  CollectionReference<Map<String, dynamic>> get _calendars =>
+      _db.collection('stay_calendar');
+  CollectionReference<Map<String, dynamic>> get _bookings =>
+      _db.collection('stay_bookings');
   CollectionReference<Map<String, dynamic>> get _owners =>
       _db.collection('stay_owners');
   String get uid => _uid();
@@ -367,6 +372,8 @@ class StayService {
       {Duration limit = const Duration(seconds: 30)}) async {
     try {
       return await work().timeout(limit);
+    } on StayException {
+      rethrow;
     } on TimeoutException {
       throw const StayException(
           'This is taking too long. Check your internet, then look before trying again: it may have gone through.');
@@ -548,9 +555,11 @@ class StayService {
           {'active': active, 'updatedAt': FieldValue.serverTimestamp()}));
 
   Future<void> delete(StayProperty p) => _try(() async {
+        await _noGuests([p.id]);
         final batch = _db.batch()
           ..delete(_properties.doc(p.id))
-          ..delete(_private.doc(p.id));
+          ..delete(_private.doc(p.id))
+          ..delete(_calendars.doc(p.id));
         await batch.commit();
         await _forget(p.images);
       });
@@ -565,12 +574,179 @@ class StayService {
           if (e.code == 'permission-denied') return;
           rethrow;
         }
-        for (final p in _sorted(
-            await _properties.where('ownerId', isEqualTo: uid).get())) {
+        final places =
+            _sorted(await _properties.where('ownerId', isEqualTo: uid).get());
+        // Look at all of them first, so nothing is half deleted.
+        await _noGuests([for (final p in places) p.id]);
+        for (final p in places) {
           await delete(p);
         }
         await _owners.doc(uid).delete();
       });
+
+  /// A place can't disappear while guests are booked there.
+  Future<void> _noGuests(List<String> ids) async {
+    for (final id in ids) {
+      final m = (await _calendars.doc(id).get()).data();
+      final booked = m?['booked'];
+      final today = stayIso(stayToday());
+      if (booked is Map && booked.keys.any((d) => '$d'.compareTo(today) >= 0)) {
+        throw const StayException(
+            'Guests are booked at your place. Please message TEHCS first.');
+      }
+    }
+  }
+
+  // ── Dates and bookings ──
+
+  static Set<String> _taken(Map<String, dynamic>? m) => {
+        if (m?['booked'] is Map) ...(m!['booked'] as Map).keys.cast<String>(),
+        ..._list(m?['blocked']),
+      };
+
+  /// The nights nobody can book any more, by place.
+  Future<Map<String, Set<String>>> taken(List<String> ids) => _try(() async {
+        final out = <String, Set<String>>{for (final id in ids) id: {}};
+        for (var i = 0; i < ids.length; i += 30) {
+          final s = await _calendars
+              .where(FieldPath.documentId,
+                  whereIn: ids.sublist(i, min(i + 30, ids.length)))
+              .get();
+          for (final d in s.docs) {
+            out[d.id] = _taken(d.data());
+          }
+        }
+        return out;
+      });
+
+  /// Booked nights and the ones the owner closed.
+  Stream<({Set<String> booked, Set<String> blocked})> calendar(String id) =>
+      _calendars.doc(id).snapshots().map((d) {
+        final m = d.data();
+        return (
+          booked: {
+            if (m?['booked'] is Map)
+              ...(m!['booked'] as Map).keys.cast<String>()
+          },
+          blocked: _list(m?['blocked']).toSet()
+        );
+      });
+
+  /// The owner closes or opens nights. Booked nights stay booked.
+  Future<void> block(String propertyId, List<String> nights, bool closed) =>
+      _try(() => _calendars.doc(propertyId).set({
+            'ownerId': uid,
+            'blocked': closed
+                ? FieldValue.arrayUnion(nights)
+                : FieldValue.arrayRemove(nights),
+          }, SetOptions(merge: true)));
+
+  Future<({String name, String phone})> profile() async {
+    try {
+      final m = (await _db.collection('clients').doc(uid).get()).data();
+      return (name: _text(m?['name']), phone: _text(m?['phone']));
+    } catch (_) {
+      return (name: '', phone: '');
+    }
+  }
+
+  static String _ref() {
+    // No letters or numbers that are easily mixed up.
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final r = Random.secure();
+    return List.generate(6, (_) => chars[r.nextInt(chars.length)]).join();
+  }
+
+  /// Asks for a stay. TEHCS confirms it, and only then are the nights taken:
+  /// the calendar makes sure that only one request can win them.
+  Future<void> request(StayProperty seen, StaySettings s, StayDates dates,
+          {required int guests,
+          required String name,
+          required String phone,
+          required String note,
+          required double total}) =>
+      _try(() async {
+        // The price, the dates or the place may have changed meanwhile.
+        final now = await _properties.doc(seen.id).get();
+        if (!now.exists) {
+          throw const StayException('This place is no longer available.');
+        }
+        final p = StayProperty.fromMap(now.id, now.data()!);
+        if (!dates.free((await taken([p.id]))[p.id]!)) {
+          throw const StayException(
+              'Somebody else has just booked some of these nights. Please choose other dates.');
+        }
+        if (stayTotal(p, s, dates.nights) != total) {
+          throw const StayException(
+              'The price has just changed. Please go back and open this place again.');
+        }
+        final doc = _bookings.doc();
+        final batch = _db.batch()
+          ..set(doc, {
+            'ref': _ref(),
+            'uid': uid,
+            'guestName': name,
+            'propertyId': p.id,
+            'ownerId': p.ownerId,
+            'title': p.title,
+            'city': p.city,
+            'image': p.images.firstOrNull ?? '',
+            'currency': p.currency,
+            'checkIn': stayIso(dates.from),
+            'checkOut': stayIso(dates.to),
+            'nights': dates.nights,
+            'guests': guests,
+            'total': total,
+            'note': note,
+            'status': 'requested',
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          })
+          // Kept apart, because the owner reads the booking too.
+          ..set(_db.collection('stay_contacts').doc(doc.id),
+              {'uid': uid, 'phone': phone, 'email': _email()});
+        await batch.commit();
+      });
+
+  Stream<List<StayBooking>> _bookingsWhere(String field) => _bookings
+      .where(field, isEqualTo: uid)
+      .snapshots()
+      .map((s) => [
+            for (final d in s.docs)
+              if (StayBooking.fromMap(d.id, d.data()) case final b?) b
+          ]..sort((a, b) => a.coming == b.coming
+              ? (a.coming
+                  ? a.dates.from.compareTo(b.dates.from)
+                  : b.dates.from.compareTo(a.dates.from))
+              : a.coming
+                  ? -1
+                  : 1));
+
+  /// The stays I asked for.
+  Stream<List<StayBooking>> myStays() => _bookingsWhere('uid');
+
+  /// What guests ask for at my places.
+  Stream<List<StayBooking>> forMyPlaces() => _bookingsWhere('ownerId');
+
+  Future<void> answer(StayBooking b, bool free) =>
+      _try(() => _bookings.doc(b.id).update({
+            'ownerSays': free ? 'yes' : 'no',
+            'updatedAt': FieldValue.serverTimestamp()
+          }));
+
+  /// A request is gone at once. A confirmed stay is cancelled by TEHCS, which
+  /// also gives the money back; the moment of asking counts.
+  Future<void> cancel(StayBooking b) =>
+      _try(() => _bookings.doc(b.id).update(b.status == 'requested'
+          ? {
+              'status': 'cancelled',
+              'updatedAt': FieldValue.serverTimestamp()
+            }
+          : {
+              'status': 'cancel_asked',
+              'cancelAskedAt': FieldValue.serverTimestamp(),
+              'updatedAt': FieldValue.serverTimestamp()
+            }));
 
   /// A failure only leaves an unused photo behind.
   Future<void> _forget(List<String> urls) async {

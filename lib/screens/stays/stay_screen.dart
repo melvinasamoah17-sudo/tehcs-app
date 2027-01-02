@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../services/push_service.dart';
+import '../../services/stay_booking.dart';
 import '../../services/stay_service.dart';
 import '../../theme/dash_theme.dart';
 import '../fashion/fashion_widgets.dart' show fashionChat;
+import 'stay_book_screen.dart';
 import 'stay_widgets.dart';
 
 /// Everything about one place.
@@ -14,11 +17,19 @@ class StayScreen extends StatefulWidget {
 
   /// The owner looks at their own place: no button to ask about it.
   final bool own;
+  final StayService? service;
+
+  /// What the customer looked for.
+  final StayDates? dates;
+  final int guests;
   const StayScreen(
       {super.key,
       required this.property,
       required this.settings,
-      this.own = false});
+      this.own = false,
+      this.service,
+      this.dates,
+      this.guests = 1});
 
   @override
   State<StayScreen> createState() => _StayScreenState();
@@ -55,10 +66,30 @@ class _StayScreenState extends State<StayScreen> {
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: FilledButton(
-                    style: stayButton(),
-                    onPressed: () => fashionChat(context),
-                    child: const Text('Ask TEHCS about this place')),
+                child: Row(children: [
+                  IconButton.outlined(
+                      tooltip: 'Ask TEHCS about this place',
+                      onPressed: () => fashionChat(context),
+                      icon: Icon(Icons.chat_bubble_outline_rounded,
+                          color: stayInk)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                        style: stayButton(),
+                        onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => StayBookScreen(
+                                    service: widget.service ??
+                                        StayService.instance,
+                                    property: p,
+                                    settings: widget.settings,
+                                    dates: widget.dates,
+                                    guests: widget.guests,
+                                    askForAlerts: PushService.init))),
+                        child: const Text('Choose dates')),
+                  ),
+                ]),
               ),
             ),
       body: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
