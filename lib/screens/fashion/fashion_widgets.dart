@@ -32,8 +32,15 @@ class FashionPhoto extends StatelessWidget {
   final String? url;
   final double? width, height;
   final String? label;
+
+  /// Shown while there is no photo.
+  final IconData icon;
   const FashionPhoto(this.url,
-      {super.key, this.width, this.height, this.label});
+      {super.key,
+      this.width,
+      this.height,
+      this.label,
+      this.icon = Icons.checkroom_rounded});
 
   @override
   Widget build(BuildContext context) {
@@ -42,8 +49,7 @@ class FashionPhoto extends StatelessWidget {
       height: height,
       color: Dash.light,
       alignment: Alignment.center,
-      child: Icon(Icons.checkroom_rounded,
-          color: Dash.textMute, size: 30),
+      child: Icon(icon, color: Dash.textMute, size: 30),
     );
     if (url == null || url!.isEmpty) return empty;
     final shown = width != null && width!.isFinite ? width! : 400;

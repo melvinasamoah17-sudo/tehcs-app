@@ -14,6 +14,7 @@ import '../services/chat_service.dart';
 import '../services/auth_routing.dart';
 import '../services/contact_helper.dart';
 import '../services/region_service.dart';
+import '../services/stay_service.dart';
 import '../widgets/legal_links.dart';
 import '../widgets/dashboard_widgets.dart' show NightModeSwitch;
 import '../widgets/region_picker.dart';
@@ -318,6 +319,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final db = FirebaseFirestore.instance;
       // Chat thread (any length), voice-note files and call records.
       await ChatService.deleteAllForAccount(user.uid);
+      await StayService.instance.deleteAllMine();
       final batch = db.batch();
       batch.delete(db.collection('clients').doc(user.uid));
       batch.delete(db.collection('device_tokens').doc(user.uid));

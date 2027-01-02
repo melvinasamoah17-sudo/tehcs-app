@@ -22,6 +22,8 @@ import '../widgets/admin_insights.dart';
 import 'fashion/fashion_manage.dart';
 import 'fashion/fashion_widgets.dart';
 import 'staff/staff_attendance.dart';
+import 'stays/stay_widgets.dart' show kStayColor;
+import 'stays/stays_home_screen.dart';
 import 'store/store_admin.dart';
 import '../services/push_service.dart';
 import '../services/booking_export.dart';
@@ -51,6 +53,9 @@ class _AdminPanelState extends State<AdminPanel> {
   static const _home = 0, _bookings = 1, _support = 2, _users = 3;
   static const _finance = 4, _staff = 5, _categories = 6, _store = 7;
   static const _announcements = 8, _fashion = 9;
+
+  /// Not a page of the panel: opens what customers will see.
+  static const _stays = 10;
 
   static const _pageTitles = {
     _bookings: ('MANAGE', 'Bookings'),
@@ -192,6 +197,12 @@ class _AdminPanelState extends State<AdminPanel> {
                 'Store',
                 AppTheme.gold
               ),
+              (
+                _stays,
+                Icons.home_work_rounded,
+                'TEHCS Stays preview',
+                kStayColor
+              ),
             ])
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 4),
@@ -215,7 +226,11 @@ class _AdminPanelState extends State<AdminPanel> {
         ),
       ),
     );
-    if (page != null) _go(page);
+    if (page == _stays) {
+      if (mounted) openStays(context, preview: true);
+    } else if (page != null) {
+      _go(page);
+    }
   }
 
   Future<void> _signOut() async {

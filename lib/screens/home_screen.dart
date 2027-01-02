@@ -20,6 +20,8 @@ import 'construction/construction_home_screen.dart';
 import 'construction/quote_sheet.dart';
 import 'booking_screen.dart';
 import 'services_screen.dart';
+import 'stays/stay_widgets.dart' show kStayColor;
+import 'stays/stays_home_screen.dart';
 import 'store/store_screen.dart';
 import 'package:intl/intl.dart';
 import 'main_screen.dart';
@@ -30,6 +32,7 @@ import '../services/contact_helper.dart';
 import '../services/customer_notices.dart';
 import '../services/region_service.dart';
 import '../services/fashion_service.dart';
+import '../services/stay_service.dart';
 import '../services/store_service.dart';
 import '../widgets/customer_notification_bell.dart';
 import '../widgets/dashboard_widgets.dart' show NightModeSwitch;
@@ -79,6 +82,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Announcements and login welcomes shown under the bell.
   CustomerNotices? _notices;
+
+  /// TEHCS Stays shows only after the admin switched it on.
+  StaySettings _stays = const StaySettings();
+  StreamSubscription<StaySettings>? _staysFeed;
 
   String get _greeting {
     final h = DateTime.now().hour;
@@ -250,6 +257,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final uid = user.uid;
     AddedServices.start();
     _notices = CustomerNotices.forUser(user, _firstName)..start();
+    _staysFeed = StayService.instance.settings().listen((s) {
+      if (mounted) setState(() => _stays = s);
+    });
     final db = FirebaseFirestore.instance;
     _statChats = db.collection('chats').where('uid', isEqualTo: uid).snapshots();
     _statBookings =
@@ -261,6 +271,7 @@ class _HomeScreenState extends State<HomeScreen> {
     AddedServices.list.removeListener(_refresh);
     _searchCtrl.dispose();
     _notices?.dispose();
+    _staysFeed?.cancel();
     super.dispose();
   }
 
@@ -559,6 +570,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   MaterialPageRoute(
                       builder: (_) => const FashionOrdersScreen()))),
           item(Icons.storefront_outlined, 'Store', () => openStore(context)),
+          if (_stays.open)
+            item(Icons.home_work_outlined, 'TEHCS Stays',
+                () => openStays(context)),
+          if (_stays.ownersOpen)
+            item(Icons.add_home_outlined, 'List your property',
+                () => openStayOwner(context)),
           item(Icons.sports_esports_outlined, 'Games', _openGames),
           item(Icons.phone_outlined, 'Call our offices',
               () => ContactHelper.callOffice(context)),
@@ -661,6 +678,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? 'Shop the look'
                   : '${ServicesScreen.countFor(_divisionCategory(d['id'] as String))} services',
           onTap: () => _openDivision(d),
+        ),
+      if (_stays.open)
+        _CategoryTile(
+          icon: Icons.home_work_rounded,
+          color: kStayColor,
+          title: 'TEHCS Stays',
+          caption: 'Places to stay',
+          onTap: () => openStays(context),
         ),
     ];
     return Padding(

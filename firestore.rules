@@ -393,6 +393,148 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // 20. TEHCS Stays. Hidden from customers until the admin switches it on.
+    //     'open' lets customers look, 'ownersOpen' lets owners register.
+    function stayOn(key) {
+      return get(/databases/$(database)/documents/stay_settings/main).data.get(key, false) == true;
+    }
+    match /stay_settings/{docId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+    match /stay_cities/{docId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    // People who let places. They ask, the admin checks and approves.
+    match /stay_owners/{userId} {
+      function mine() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+      allow read: if isAdmin() || mine();
+      allow create: if mine() && stayOn('ownersOpen')
+        && request.resource.data.keys().hasOnly(
+             ['name', 'kind', 'phone', 'based', 'about', 'email', 'mayLet',
+              'status', 'createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.mayLet == true
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 60
+        && !request.resource.data.name.lower().matches('.*(tehcs|twitch ?empire).*')
+        && request.resource.data.kind is string
+        && request.resource.data.kind.size() <= 60
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 30
+        && request.resource.data.based is string
+        && request.resource.data.based.size() <= 100
+        && request.resource.data.about is string
+        && request.resource.data.about.size() <= 1000
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || mine();
+    }
+
+    // Places to stay. Customers see the approved ones. Owners may change
+    // prices and hide a place; every other change has to be approved again.
+    match /stay_properties/{docId} {
+      function validPlace() {
+        let d = request.resource.data;
+        return d.title is string && d.title.size() > 0 && d.title.size() <= 100
+          && d.type is string && d.type.size() <= 40
+          && d.description is string && d.description.size() <= 3000
+          && d.houseRules is string && d.houseRules.size() <= 1500
+          && d.area is string && d.area.size() <= 80
+          && d.lengths is list && d.lengths.size() >= 1 && d.lengths.size() <= 4
+          && d.facilities is list && d.facilities.size() <= 40
+          && d.images is list && d.images.size() >= 1 && d.images.size() <= 12
+          && d.guests is int && d.guests >= 1 && d.guests <= 50
+          && d.minNights is int && d.minNights >= 1 && d.minNights <= 50
+          && d.active is bool;
+      }
+      function validPrices() {
+        let d = request.resource.data;
+        return (d.nightly == null || (d.nightly is number && d.nightly > 0))
+          && (d.weekly == null || (d.weekly is number && d.weekly > 0))
+          && (d.monthly == null || (d.monthly is number && d.monthly > 0));
+      }
+      // The city, country and currency must be one the admin offers.
+      function validCity() {
+        let d = request.resource.data;
+        let c = get(/databases/$(database)/documents/stay_cities/$(d.cityId)).data;
+        return c.active == true && d.city == c.name && d.region == c.region
+          && d.country == c.country && d.currency == c.currency;
+      }
+      function myName() {
+        let o = get(/databases/$(database)/documents/stay_owners/$(request.auth.uid)).data;
+        return o.status == 'approved' ? o.name : null;
+      }
+      function changed() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+      allow read: if isAdmin() || (request.auth != null &&
+        (resource.data.ownerId == request.auth.uid ||
+         (resource.data.status == 'approved' && resource.data.active == true
+           && resource.data.ownerOk == true && stayOn('open'))));
+      allow create: if validPlace() && validPrices() && (isAdmin() ||
+        (request.auth != null && validCity()
+          && request.resource.data.ownerId == request.auth.uid
+          && myName() != null
+          && request.resource.data.ownerName == myName()
+          && request.resource.data.ownerOk == true
+          && request.resource.data.status == 'pending'
+          && request.resource.data.reason == ''
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.keys().hasOnly(
+               ['title', 'type', 'description', 'houseRules', 'cityId', 'city',
+                'region', 'country', 'currency', 'area', 'lat', 'lng',
+                'lengths', 'facilities', 'images', 'nightly', 'weekly',
+                'monthly', 'minNights', 'guests', 'bedrooms', 'beds',
+                'bathrooms', 'checkIn', 'checkOut', 'ownerId', 'ownerName',
+                'ownerOk', 'active', 'status', 'reason', 'createdAt',
+                'updatedAt'])));
+      allow update: if isAdmin() ||
+        (request.auth != null && resource.data.ownerId == request.auth.uid
+          && resource.data.status != 'suspended'
+          && validPlace() && validPrices() && myName() != null
+          && (changed().hasOnly(['nightly', 'weekly', 'monthly', 'minNights',
+                'lengths', 'active', 'updatedAt']) ||
+              (request.resource.data.status == 'pending'
+                && request.resource.data.reason == '' && validCity()
+                && !changed().hasAny(['ownerId', 'ownerName', 'ownerOk', 'createdAt'])
+                && request.resource.data.keys().hasOnly(resource.data.keys()))));
+      allow delete: if isAdmin() ||
+        (request.auth != null && resource.data.ownerId == request.auth.uid);
+    }
+
+    // The exact address, apart from the rest because customers can't see it.
+    // A new address means the place has to be approved again.
+    match /stay_private/{docId} {
+      function pendingMine() {
+        return request.auth != null
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.keys().hasOnly(
+               ['ownerId', 'detail', 'address', 'lat', 'lng'])
+          && request.resource.data.detail is string
+          && request.resource.data.detail.size() <= 200
+          && request.resource.data.address is string
+          && request.resource.data.address.size() <= 500
+          && request.resource.data.lat is number
+          && request.resource.data.lng is number
+          && getAfter(/databases/$(database)/documents/stay_properties/$(docId)).data.ownerId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/stay_properties/$(docId)).data.status == 'pending';
+      }
+      allow read: if isAdmin() || (request.auth != null &&
+        (resource == null || resource.data.ownerId == request.auth.uid));
+      allow create: if isAdmin() || pendingMine();
+      allow update: if isAdmin() ||
+        (pendingMine() && resource.data.ownerId == request.auth.uid);
+      allow delete: if isAdmin() ||
+        (request.auth != null && resource.data.ownerId == request.auth.uid);
+    }
+
     // How customers pay TEHCS (mobile money numbers, bank details).
     match /fashion_settings/{docId} {
       allow read: if request.auth != null;
