@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../services/exchange_rate.dart';
 import '../../services/region_service.dart';
 import '../../services/store_service.dart';
 import '../../theme/dash_theme.dart';
@@ -68,6 +70,40 @@ class StorePrice extends StatelessWidget {
       ),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+/// Says where prices in pounds come from. The rate service asks for the link.
+class RateCredit extends StatelessWidget {
+  final Iterable<StoreProduct> products;
+  const RateCredit(this.products, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final rate = ExchangeRate.ghsPerGbp.value;
+    if (rate == null ||
+        !RegionService.current.isUK ||
+        !products.any((p) => p.converted)) {
+      return const SizedBox.shrink();
+    }
+    return InkWell(
+      onTap: () => launchUrl(ExchangeRate.credit,
+          mode: LaunchMode.externalApplication),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Text.rich(
+          TextSpan(
+              text:
+                  'Prices in £ follow today’s rate: £1 = GH₵ ${rate.toStringAsFixed(2)}. ',
+              children: const [
+                TextSpan(
+                    text: 'Rates By Exchange Rate API',
+                    style: TextStyle(decoration: TextDecoration.underline))
+              ]),
+          style: GoogleFonts.inter(fontSize: 12, color: Dash.textMid),
+        ),
+      ),
     );
   }
 }

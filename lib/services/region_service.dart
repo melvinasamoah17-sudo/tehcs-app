@@ -57,24 +57,57 @@ class RegionService {
 
   static AppRegion get current => notifier.value;
 
+  /// The country the phone was in last time. The app changes country, and with
+  /// it the currency, when the phone is somewhere else than this; a choice made
+  /// by hand stays until then.
+  static const _seenKey = 'region_seen';
+
   /// Called on app open: saved choice → device location → device locale.
   static Future<void> init() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString(_prefKey);
+      final saved =
+          (await SharedPreferences.getInstance()).getString(_prefKey);
       if (saved != null) {
         notifier.value = AppRegion.of(saved);
+        // Nobody waits for this, and it never asks for permission.
+        follow().ignore();
         return;
       }
     } catch (_) {}
-    notifier.value = await detect();
+    await follow(ask: true);
+    if (await _seen() == null) {
+      notifier.value =
+          PlatformDispatcher.instance.locale.countryCode == 'GB'
+              ? AppRegion.uk
+              : AppRegion.ghana;
+    }
   }
 
-  /// Best guess of where the person is, without blocking for long.
-  static Future<AppRegion> detect() async {
+  static Future<String?> _seen() async {
+    try {
+      return (await SharedPreferences.getInstance()).getString(_seenKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Switches country when the phone is in the other one than last time.
+  static Future<void> follow(
+      {bool ask = false, Future<AppRegion?> Function()? locate}) async {
+    final here = await (locate?.call() ?? _locate(ask));
+    if (here == null || here.code == await _seen()) return;
+    await set(here);
+    try {
+      await (await SharedPreferences.getInstance())
+          .setString(_seenKey, here.code);
+    } catch (_) {}
+  }
+
+  /// Where the phone is, or null when that is unknown or another country.
+  static Future<AppRegion?> _locate(bool ask) async {
     try {
       var perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) {
+      if (ask && perm == LocationPermission.denied) {
         perm = await Geolocator.requestPermission();
       }
       if (perm == LocationPermission.always || perm == LocationPermission.whileInUse) {
@@ -83,12 +116,10 @@ class RegionService {
               desiredAccuracy: LocationAccuracy.low,
               timeLimit: const Duration(seconds: 6),
             );
-        final fromGps = _fromCoords(pos.latitude, pos.longitude);
-        if (fromGps != null) return fromGps;
+        return _fromCoords(pos.latitude, pos.longitude);
       }
     } catch (_) {}
-    final cc = PlatformDispatcher.instance.locale.countryCode;
-    return cc == 'GB' ? AppRegion.uk : AppRegion.ghana;
+    return null;
   }
 
   static AppRegion? _fromCoords(double lat, double lng) {
@@ -113,6 +144,13 @@ class RegionService {
       final snap = await ref.get();
       final data = snap.data() ?? {};
       final country = data['country'] as String?;
+      // The phone knows where it is, which is newer than the account.
+      if (await _seen() != null) {
+        if (snap.exists && country != current.code) {
+          await ref.update({'country': current.code});
+        }
+        return;
+      }
       if (country == 'GH' || country == 'GB') {
         await set(AppRegion.of(country));
         return;

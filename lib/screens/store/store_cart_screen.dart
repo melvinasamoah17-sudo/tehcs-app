@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../services/exchange_rate.dart';
 import '../../services/fashion_service.dart';
 import '../../services/payment_service.dart';
 import '../../services/region_service.dart';
@@ -12,6 +13,7 @@ import '../../services/store_service.dart';
 import '../../theme/dash_theme.dart';
 import '../../widgets/pay_box.dart';
 import '../fashion/fashion_basket_screen.dart';
+import '../fashion/fashion_orders_screen.dart';
 import 'store_screen.dart';
 import 'store_widgets.dart';
 
@@ -151,9 +153,11 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
     Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-            builder: (_) =>
-                FashionOrderedScreen(
-                    service: orders, orderIds: [order.id], online: online)));
+            builder: (_) => online
+                ? FashionOrderScreen(
+                    order: order, service: orders, payNow: true)
+                : FashionOrderedScreen(
+                    service: orders, orderIds: [order.id])));
   }
 
   Future<void> _send(List<StoreLine> lines) async {
@@ -201,7 +205,7 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge(
-            [widget.cart, widget.service.products, RegionService.notifier]),
+            [widget.cart, widget.service.products, RegionService.notifier, ExchangeRate.ghsPerGbp]),
         builder: (context, _) {
           final lines = _lines;
           return Scaffold(
@@ -274,6 +278,7 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final l in all) _line(l, region),
+          RateCredit(lines.map((l) => l.product)),
           const Divider(height: 24),
           Row(children: [
             Expanded(
@@ -314,7 +319,9 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-              'Nothing is charged now. You pay after we confirm your order and the delivery cost${_payment == payOnline ? ', with Pay now in My orders' : ''}.',
+              _payment == payOnline
+                  ? 'You pay for the items now. The delivery cost is agreed with you afterwards and paid separately.'
+                  : 'Nothing is charged now. You pay after we confirm your order and the delivery cost.',
               style: GoogleFonts.inter(fontSize: 13, color: Dash.textMid)),
           if (_problem != null)
             Padding(
@@ -336,14 +343,14 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 14)),
             icon: Icon(
                 _payment == payOnline
-                    ? Icons.check_rounded
+                    ? Icons.credit_card_rounded
                     : Icons.send_rounded,
                 size: 19),
             label: Text(
                 _sending
                     ? 'Sending your order…'
                     : _payment == payOnline
-                        ? 'Place order'
+                        ? 'Order and pay ${storeMoney(storeTotal(lines, region), region)}'
                         : 'Send order on WhatsApp'),
           ),
         ]),

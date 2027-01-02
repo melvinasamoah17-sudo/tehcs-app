@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'exchange_rate.dart';
 import 'region_service.dart';
 
 /// Something the person can act on; [message] is shown as is.
@@ -44,15 +45,25 @@ class StoreProduct {
     this.createdAt,
   });
 
-  /// Price in the region's currency, or null when the owner hasn't set one.
-  double? priceIn(AppRegion r) {
-    final p = r.isUK ? priceGbp : priceGhs;
-    return p != null && p > 0 ? p : null;
-  }
+  static double? _real(double? p) => p != null && p > 0 ? p : null;
+
+  /// The price in pounds comes from the one in cedis, at today's rate.
+  bool get converted => _real(priceGbp) == null && _real(priceGhs) != null;
+
+  /// Price in the region's currency, or null when there is none.
+  double? priceIn(AppRegion r) => !r.isUK
+      ? _real(priceGhs)
+      : converted
+          ? ExchangeRate.toGbp(priceGhs)
+          : _real(priceGbp);
 
   /// Old price, only when the product is really on offer.
   double? wasIn(AppRegion r) {
-    final now = priceIn(r), was = r.isUK ? wasGbp : wasGhs;
+    final now = priceIn(r), was = !r.isUK
+        ? wasGhs
+        : converted
+            ? ExchangeRate.toGbp(wasGhs)
+            : wasGbp;
     return now != null && was != null && was > now ? was : null;
   }
 
@@ -188,6 +199,7 @@ class StoreService {
 
   // ── Products ──
   Future<List<StoreProduct>> load() async {
+    ExchangeRate.load(client: _http).ignore();
     final all = <StoreProduct>[];
     String? page;
     do {

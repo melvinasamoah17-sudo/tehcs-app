@@ -123,12 +123,24 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
           }
         } catch (_) {} // the order itself is safe
       }
+      // Straight to the payment page; with more sellers, one order at a time.
+      FashionOrder? only;
+      if (online && ids.length == 1) {
+        try {
+          only = await widget.service.orderNow(ids.single);
+        } catch (_) {}
+      }
       if (!mounted) return;
       Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-              builder: (_) => FashionOrderedScreen(
-                  service: widget.service, orderIds: ids, online: online)));
+              builder: (_) => only != null
+                  ? FashionOrderScreen(
+                      order: only, service: widget.service, payNow: true)
+                  : FashionOrderedScreen(
+                      service: widget.service,
+                      orderIds: ids,
+                      online: online)));
       return;
     } on FashionException catch (e) {
       _message = e.message;
@@ -306,7 +318,11 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-              'Nothing is charged now. We agree the final price, the payment and the delivery with you by phone or in person, then text you the details.${_payment == payOnline ? ' After that you tap Pay now in My orders.' : ''}',
+              _payment != payOnline
+                  ? 'Nothing is charged now. We agree the final price, the payment and the delivery with you by phone or in person, then text you the details.'
+                  : _delivery
+                      ? 'You pay for the items now. The delivery cost is agreed with you afterwards and paid separately.'
+                      : 'You pay for the items now.',
               style: small),
           if (_message != null)
             Padding(
@@ -330,7 +346,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
                 _sending
                     ? 'Sending your order…'
                     : _payment == payOnline
-                        ? 'Place order'
+                        ? 'Order and pay ${fashionMoney(total, currency)}'
                         : 'Send order on WhatsApp'),
           ),
         ]),
@@ -419,7 +435,7 @@ class FashionOrderedScreen extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
               online
-                  ? 'We check your order and agree the delivery with you by phone or text. Then open My orders and tap Pay now.'
+                  ? 'Your items come from different sellers. Open each order below and tap Pay now. We agree the delivery with you by phone or text.'
                   : 'Press send in WhatsApp so our team sees your order straight away. We then agree the price, payment and delivery with you by phone or in person. Follow every step in My orders.',
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tehcs_app/screens/store/store_admin.dart';
 import 'package:tehcs_app/screens/store/store_cart_screen.dart';
 import 'package:tehcs_app/screens/store/store_screen.dart';
+import 'package:tehcs_app/services/exchange_rate.dart';
 import 'package:tehcs_app/services/fashion_service.dart';
 import 'package:tehcs_app/services/payment_service.dart';
 import 'package:tehcs_app/services/region_service.dart';
@@ -102,6 +103,43 @@ void main() {
       expect(tea.canBuy(AppRegion.ghana), isFalse);
     });
 
+    test('pounds follow the rate, unless the owner set a price', () async {
+      addTearDown(() => ExchangeRate.ghsPerGbp.value = null);
+      const rice = StoreProduct(name: 'R', priceGhs: 50, wasGhs: 100);
+      expect(rice.priceIn(AppRegion.uk), isNull);
+      await ExchangeRate.load(
+          client: MockClient(
+              (_) async => http.Response('{"rates":{"GHS":15.28897}}', 200)));
+      expect(rice.priceIn(AppRegion.uk), 3.27);
+      expect(rice.offPercent(AppRegion.uk), 50);
+      expect(rice.priceIn(AppRegion.ghana), 50);
+      expect(
+          const StoreProduct(name: 'T', priceGhs: 50, priceGbp: 2)
+              .priceIn(AppRegion.uk),
+          2);
+    });
+
+    test('a strange rate is not used', () async {
+      await ExchangeRate.load(
+          client: MockClient(
+              (_) async => http.Response('{"rates":{"GHS":0.1}}', 200)));
+      expect(ExchangeRate.ghsPerGbp.value, isNull);
+    });
+
+    test('the country follows the phone, a choice by hand stays', () async {
+      Future<void> at(AppRegion? r) =>
+          RegionService.follow(locate: () async => r);
+      await at(AppRegion.uk);
+      expect(RegionService.current.code, 'GB');
+      await RegionService.set(AppRegion.ghana);
+      await at(AppRegion.uk);
+      await at(null);
+      expect(RegionService.current.code, 'GH');
+      await RegionService.set(AppRegion.uk);
+      await at(AppRegion.ghana);
+      expect(RegionService.current.code, 'GH');
+    });
+
     test('customers and wrong passwords cannot manage the store', () async {
       final fake = FakeStore();
       await expectLater(fake.service.signIn('a@b.c', 'wrong'),
@@ -182,11 +220,23 @@ void main() {
     late FakeFirebaseFirestore db;
     late FakeStore fake;
     late FashionService orders;
+    final calls = <String>[];
+    final opened = [];
     setUp(() {
+      calls.clear();
+      opened.clear();
       db = FakeFirebaseFirestore();
       fake = FakeStore();
       orders = FashionService(
-          db: db, store: fake.service, uid: () => 'u1', email: () => 'a@b.c');
+          db: db, store: fake.service, uid: () => 'u1', email: () => 'a@b.c',
+          pay: PaymentService(
+              db: db,
+              uid: () => 'u1',
+              open: (u) async => (opened..add(u)).isNotEmpty,
+              call: (name, data) async {
+                calls.add('$name ${data['kind']}');
+                return {'url': 'https://checkout/x', 'paymentId': 'p1'};
+              }));
       RegionService.notifier.value = AppRegion.uk;
     });
     const milk = StoreProduct(
@@ -217,11 +267,11 @@ void main() {
       expect((await db.collection('fashion_orders').get()).docs, isEmpty);
     });
 
-    test('an order is confirmed, then it can be paid', () async {
+    test('a store order can be paid at once, or after confirming', () async {
       final placed = await place(milk, 2);
       var o = (await orders.orderNow(placed.id))!;
       expect([o.fromStore, o.what, o.category, o.itemsTotal, o.due],
-          [true, 'Store order ${o.ref}', storeShop, 5.0, null]);
+          [true, 'Store order ${o.ref}', storeShop, 5.0, isA<Money>()]);
       // The same fields as firestore.rules allows.
       final saved =
           (await db.doc('fashion_orders/${o.id}').get()).data()!.keys.toSet();
@@ -288,15 +338,17 @@ void main() {
         await tester.tap(find.text('Pay by card or online'));
         await tester.pumpAndSettle();
         expect(find.text('Bank transfer'), findsNothing);
-        expect(find.textContaining('with Pay now in My orders'), findsOneWidget);
-        await tester.tap(find.text('Place order'));
+        expect(find.textContaining('You pay for the items now'), findsOneWidget);
+        await tester.tap(find.text('Order and pay £5.00'));
         await tester.pumpAndSettle();
         final o = (await db.collection('fashion_orders').get()).docs.single;
         expect([o['payment'], o['vendorName']], [payOnline, storeShop]);
         expect(links, isEmpty);
         expect(cart.count, 0);
-        expect(find.text('Order received'), findsOneWidget);
-        expect(find.textContaining('tap Pay now'), findsOneWidget);
+        // Straight to the payment page.
+        expect(calls, ['startPayment fashion']);
+        expect('${opened.single}', 'https://checkout/x');
+        expect(find.text('Pay £5.00 now by card'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }

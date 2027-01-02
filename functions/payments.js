@@ -12,6 +12,15 @@ const { HttpsError } = require('firebase-functions/v2/https');
 const PLACES = { booking: 'bookings', fashion: 'fashion_orders' };
 // Flutterwave for GHS is added here once TEHCS has an account.
 const PROVIDERS = { GBP: 'stripe' };
+// The choice at checkout for paying at once; same words as in the app.
+const PAY_ONLINE = 'Pay online (card and more)';
+// The store is another Firebase project. This key is public: its website sends
+// it to every visitor.
+const STORE_PRODUCTS = 'https://firestore.googleapis.com/v1/projects/twitch-empire-store/databases/(default)/documents/products/';
+const STORE_KEY = 'AIzaSyC5V9Xd1Lxz5b7tS-UrZFCQYMZkWjgj2d0';
+const RATES = 'https://open.er-api.com/v6/latest/GBP';
+// Phone and server may have the rate of another day.
+const RATE_SLACK = 0.03;
 const SESSION_MINUTES = 31; // Stripe allows 30 at the least
 const BACK = 'https://tehcs.com/payment.html';
 const HAS_MONEY = ['paid', 'part_refunded'];
@@ -59,7 +68,14 @@ function whatIsOwed(kind, d) {
     if (!price) return 'The price is not agreed yet. TEHCS will contact you.';
     return { ...price, parts: [{ name: `TEHCS booking ${d.date || ''}`.trim(), amount: price.amount }] };
   }
-  if (d.status === 'placed') return 'TEHCS confirms this order first. Then you can pay.';
+  const now = d.status === 'placed'; // paying at checkout: `checkOrder` looks at the prices
+  if (now && d.payment !== PAY_ONLINE) return 'TEHCS confirms this order first. Then you can pay.';
+  if (now) {
+    const amount = Math.round(d.itemsTotal * 100);
+    if (!(amount >= 30)) return 'This is too little to pay online. Please choose another way to pay.';
+    // The delivery cost is agreed, and paid, afterwards.
+    return { amount, currency: d.currency, parts: [{ name: `TEHCS order ${d.ref}`, amount }] };
+  }
   if (d.delivery && d.deliveryFee == null) return 'The delivery cost is not agreed yet.';
   const parts = [
     { name: `TEHCS order ${d.ref}`, amount: Math.round((d.agreedPrice ?? d.itemsTotal) * 100) },
@@ -116,6 +132,69 @@ function makePayments({ db, admin, key, notify = async () => {}, fetch = globalT
       fail('internal', 'The payment company did not answer as expected. Please try again.');
     }
     return data;
+  }
+
+  let rate = null; // cedis for one pound
+  async function ghsPerGbp() {
+    if (rate && Date.now() - rate.at < 6 * 3600e3) return rate.value;
+    try {
+      const value = (await (await fetch(RATES, {})).json()).rates.GHS;
+      if (value > 3 && value < 100) rate = { value, at: Date.now() };
+    } catch (e) { console.error('Exchange rate', e.message); }
+    return rate && Date.now() - rate.at < 7 * 864e5 ? rate.value : null;
+  }
+
+  /** A product as it is in its shop now: { price, stock, slack }, or null. */
+  async function inShop(order, item) {
+    const uk = order.currency === 'GBP';
+    if (!/^[\w-]{1,128}$/.test(item.productId ?? '')) return null;
+    if (order.vendorId || order.vendorName !== STORE) {
+      const p = (await db.collection('fashion_products').doc(item.productId).get()).data();
+      const v = p?.variants.find((x) => x.size === item.size && x.colour === item.colour);
+      if (!v || !p.active || p.vendorId !== order.vendorId) return null;
+      return { price: uk ? p.priceGbp : p.priceGhs, stock: v.qty, slack: 0 };
+    }
+    const r = await fetch(`${STORE_PRODUCTS}${item.productId}?key=${STORE_KEY}`, {});
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`store answered ${r.status}`);
+    const { fields = {} } = await r.json();
+    const number = (k) => {
+      const v = fields[k] ?? {};
+      const n = parseFloat(v.integerValue ?? v.doubleValue ?? v.stringValue);
+      return Number.isNaN(n) ? null : n;
+    };
+    const own = number(uk ? 'price_gbp' : 'price_ghs');
+    const stock = number('stock');
+    if (own > 0 || !uk) return { price: own, stock, slack: 0 };
+    const cedis = number('price_ghs');
+    const perPound = cedis > 0 ? await ghsPerGbp() : null;
+    return { price: perPound && cedis / perPound, stock, slack: RATE_SLACK };
+  }
+
+  /** An order that nobody at TEHCS has seen yet holds the prices the
+   *  customer's phone sent. Before taking money, compare them with the shop. */
+  async function checkOrder(order) {
+    const items = Array.isArray(order.items) ? order.items : [];
+    let found;
+    try { found = await Promise.all(items.map((i) => inShop(order, i))); } catch (e) {
+      console.error('Prices not checked', e.message);
+      fail('failed-precondition', 'The prices could not be checked just now. Please try again in a minute.');
+    }
+    const wanted = {};
+    items.forEach((item, n) => {
+      const now = found[n];
+      if (!Number.isInteger(item.qty) || item.qty < 1) fail('failed-precondition', 'This order is not complete. Please order again.');
+      const key = [item.productId, item.size, item.colour].join('|');
+      wanted[key] = (wanted[key] ?? 0) + item.qty;
+      if (!now || !(now.price > 0) || (now.stock != null && now.stock < wanted[key])) {
+        fail('failed-precondition', `${item.name} is not available any more. Please order again without it.`);
+      }
+      if (!(Math.abs(item.price - now.price) <= 0.0051 + now.price * now.slack)) {
+        fail('failed-precondition', `The price of ${item.name} has changed. Please order again.`);
+      }
+    });
+    const sum = items.reduce((a, i) => a + i.price * i.qty, 0);
+    if (!items.length || Math.abs(sum - order.itemsTotal) > 0.0051) fail('failed-precondition', 'This order is not complete. Please order again.');
   }
 
   /** Brings our record in line with Stripe. Returns the payment as it is now. */
@@ -215,6 +294,8 @@ function makePayments({ db, admin, key, notify = async () => {}, fetch = globalT
     if (!PROVIDERS[owed.currency] || on[owed.currency] !== true) {
       fail('failed-precondition', 'Paying in the app is not available yet. TEHCS will tell you how to pay.');
     }
+
+    if (kind === 'fashion' && record.status === 'placed') await checkOrder(record);
 
     const ref = payments.doc();
     const email = auth.token?.email || undefined;

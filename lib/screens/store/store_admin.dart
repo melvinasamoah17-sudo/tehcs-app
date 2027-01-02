@@ -264,7 +264,7 @@ class _StoreAdminState extends State<StoreAdmin> {
       p.priceGhs == null
           ? 'No GH₵ price'
           : storeMoney(p.priceGhs!, AppRegion.ghana),
-      p.priceGbp == null ? 'No £ price' : storeMoney(p.priceGbp!, AppRegion.uk),
+      p.priceGbp == null ? '£ by today’s rate' : storeMoney(p.priceGbp!, AppRegion.uk),
       p.stock == null
           ? 'Stock not counted'
           : p.soldOut
@@ -509,7 +509,7 @@ class _StoreProductFormState extends State<StoreProductForm> {
                       hint: 'For example: 1 kg bag, tin, box'),
                   _numberField(_ghs, 'Price in Ghana cedis (GH₵)',
                       required: true),
-                  _numberField(_gbp, 'Price in pounds (£, optional)',
+                  _numberField(_gbp, 'Price in pounds (£), or empty for today’s rate',
                       hint: 'Leave blank and UK customers ask for the price.'),
                   _numberField(_stock, 'Quantity in stock (optional)',
                       whole: true,

@@ -33,11 +33,13 @@ class Money {
       '${currency == 'GBP' ? '£' : 'GH₵ '}${(amount / 100).toStringAsFixed(2)}';
 }
 
-/// The choice at checkout for paying on the payment company's page. Which ways
+/// The choice at checkout for paying at once, on the payment company's page. Which ways
 /// to pay that page offers is switched on and off in Stripe, not here. The same
-/// words are in manage/payments.js.
+/// words are in functions/payments.js and manage/payments.js.
 const payOnline = 'Pay online (card and more)';
 const payOnlineHow = 'Open this order in the TEHCS app and tap Pay now.';
+const payOnlinePaid =
+    'Your items are paid, thank you. You can pay the delivery cost by bank transfer or when the order arrives.';
 
 /// The short note about its payment that a booking or an order carries.
 /// Only the server and the admin can write it.

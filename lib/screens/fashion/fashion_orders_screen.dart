@@ -169,12 +169,16 @@ class FashionOrderScreen extends StatefulWidget {
   final FashionOrder order;
   final FashionService service;
   final bool manage, seller;
+
+  /// Straight from the checkout: opens the payment page.
+  final bool payNow;
   const FashionOrderScreen(
       {super.key,
       required this.order,
       required this.service,
       this.manage = false,
-      this.seller = false});
+      this.seller = false,
+      this.payNow = false});
 
   @override
   State<FashionOrderScreen> createState() => _FashionOrderScreenState();
@@ -186,6 +190,9 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
   late final _warnings = widget.manage && widget.order.status == 'placed'
       ? widget.service.priceWarnings(widget.order)
       : null;
+  // Where the customer pays stays at the top until this page closes.
+  late final _payFirst =
+      !widget.manage && (widget.payNow || widget.order.due != null);
   bool _busy = false;
 
   Future<bool> _run(Future<void> Function() work, String done) async {
@@ -232,7 +239,11 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
   /// Saves what was agreed with the customer, and confirms a new order.
   Future<void> _agree(FashionOrder o) async {
     var last = o.payInfo;
-    if (last.isEmpty && o.payment == payOnline) last = payOnlineHow;
+    if (o.paid && o.payment == payOnline) {
+      last = last.isEmpty || last == payOnlineHow ? payOnlinePaid : last;
+    } else if (last.isEmpty && o.payment == payOnline) {
+      last = payOnlineHow;
+    }
     if (last.isEmpty && !widget.seller && !o.payment.startsWith('Cash')) {
       try {
         last = (await widget.service.payDetailsNow())[
@@ -298,7 +309,59 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
         },
       );
 
+  Widget _payment(FashionOrder o) => _box('Payment', [
+          _row('Paying by', o.payment),
+          _row(
+              'Payment',
+              o.paid
+                  ? 'Received'
+                  : o.pay.givenBack
+                      ? 'Given back'
+                      : o.pay.onItsWay
+                          ? 'On its way'
+                          : 'Not received yet'),
+          if (!widget.manage)
+            PayBox(
+                kind: 'fashion',
+                id: o.id,
+                state: o.pay,
+                due: o.due,
+                name: 'order ${o.ref}',
+                payNow: widget.payNow,
+                service: widget.service.payments),
+          if (o.stillToPay != null) _row('Still to pay', '${o.stillToPay}'),
+          if (widget.manage && o.fromSeller && o.paid)
+            _row('Money to the seller',
+                o.sellerPaid ? 'Paid by TEHCS' : 'Still with TEHCS'),
+          if (!widget.manage && o.delivery && o.payment == payOnline && o.deliveryFee == null)
+            Text(
+                'You pay for the items now. We agree the delivery cost with you by phone or text; you pay that separately.',
+                style: _small),
+          if (widget.seller)
+            Text(
+                'Customers pay TEHCS. TEHCS pays you after the order is finished.',
+                style: _small)
+          else if (o.payInfo.isNotEmpty)
+            _howToPay(o.payInfo)
+          else if (o.payment == payOnline)
+            const SizedBox.shrink()
+          else if (o.status != 'placed' && o.open && !o.paid)
+            StreamBuilder(
+                stream: _payDetails,
+                builder: (_, s) => _howToPay(s.data?[
+                        FashionService.payDetailsKey(o.currency, o.payment)] ??
+                    'We tell you by phone or text.')),
+          if (!widget.manage &&
+              !o.paid &&
+              o.status == 'placed' &&
+              o.payment != payOnline)
+            Text(
+                'We agree the price, payment and delivery with you by phone or in person first.',
+                style: _small),
+        ]);
+
   List<Widget> _content(FashionOrder o) => [
+        if (_payFirst) _payment(o),
         _box('Tracking', [
           if (o.status == 'cancelled')
             _step('Cancelled', o.reached('cancelled'),
@@ -379,47 +442,7 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
                         : fashionMoney(o.deliveryFee!, o.currency)),
           _row('Total to pay', fashionMoney(o.total, o.currency), strong: true),
         ]),
-        _box('Payment', [
-          _row('Paying by', o.payment),
-          _row(
-              'Payment',
-              o.paid
-                  ? 'Received'
-                  : o.pay.givenBack
-                      ? 'Given back'
-                      : o.pay.onItsWay
-                          ? 'On its way'
-                          : 'Not received yet'),
-          if (!widget.manage)
-            PayBox(
-                kind: 'fashion',
-                id: o.id,
-                state: o.pay,
-                due: o.due,
-                name: 'order ${o.ref}',
-                service: widget.service.payments),
-          if (widget.manage && o.fromSeller && o.paid)
-            _row('Money to the seller',
-                o.sellerPaid ? 'Paid by TEHCS' : 'Still with TEHCS'),
-          if (widget.seller)
-            Text(
-                'Customers pay TEHCS. TEHCS pays you after the order is finished.',
-                style: _small)
-          else if (o.payInfo.isNotEmpty)
-            _howToPay(o.payInfo)
-          else if (o.payment == payOnline)
-            const SizedBox.shrink()
-          else if (o.status != 'placed' && o.open && !o.paid)
-            StreamBuilder(
-                stream: _payDetails,
-                builder: (_, s) => _howToPay(s.data?[
-                        FashionService.payDetailsKey(o.currency, o.payment)] ??
-                    'We tell you by phone or text.')),
-          if (!widget.manage && !o.paid && o.status == 'placed')
-            Text(
-                'We agree the price, payment and delivery with you by phone or in person first.',
-                style: _small),
-        ]),
+        if (!_payFirst) _payment(o),
         _box(o.delivery ? 'Delivery' : 'Collection', [
           if (widget.manage) _row('Customer', o.customerName),
           if (widget.manage && o.customerEmail.isNotEmpty)

@@ -264,13 +264,25 @@ class FashionOrder {
   double get itemsPrice => agreedPrice ?? itemsTotal;
   double get total => itemsPrice + (deliveryFee ?? 0);
 
-  /// What the customer can pay now: TEHCS confirms the order first.
-  Money? get due => paid ||
+  /// What the customer can pay now. Paying online is possible at once, for the
+  /// items only; otherwise TEHCS confirms the order first.
+  Money? get due => status == 'placed' && payment == payOnline && !paid
+      ? Money((itemsTotal * 100).round(), currency)
+      : paid ||
           status == 'placed' ||
           status == 'cancelled' ||
           (delivery && deliveryFee == null)
       ? null
       : Money((total * 100).round(), currency);
+
+  /// What is left after paying at checkout: mostly the delivery cost.
+  Money? get stillToPay {
+    final left = (total * 100).round() - pay.amount;
+    return paid && pay.paid && left > 0 && status != 'cancelled'
+        ? Money(left, currency)
+        : null;
+  }
+
   List<String> get steps => delivery ? _deliverySteps : _collectionSteps;
   bool get open => status != 'completed' && status != 'cancelled';
   bool get stockTaken => history.any((h) => h.status == 'confirmed');
@@ -376,12 +388,14 @@ class FashionService {
   FashionService(
       {FirebaseFirestore? db,
       StoreService? store,
+      PaymentService? pay,
       String Function()? uid,
       String Function()? email,
       Future<String> Function(String path, Uint8List bytes)? upload,
       Future<void> Function(String url)? deletePhoto})
       : _givenDb = db,
         _givenStore = store,
+        _givenPay = pay,
         _uid = uid ?? (() => FirebaseAuth.instance.currentUser?.uid ?? ''),
         _email =
             email ?? (() => FirebaseAuth.instance.currentUser?.email ?? ''),
@@ -391,6 +405,7 @@ class FashionService {
   static final instance = FashionService();
 
   final FirebaseFirestore? _givenDb;
+  final PaymentService? _givenPay;
   final StoreService? _givenStore;
   StoreService get _store => _givenStore ?? StoreService.instance;
   final String Function() _uid, _email;
@@ -749,7 +764,11 @@ class FashionService {
                 o.currency == 'GBP' ? AppRegion.uk : AppRegion.ghana);
             if (p == null) {
               out.add('${i.name} is no longer in the store.');
-            } else if (price == null || (price - i.price).abs() > .001) {
+            } else if (price == null ||
+                // The rate may have changed a little since the order.
+                (price - i.price).abs() >
+                    (o.currency == 'GBP' && p.converted ? price * .03 : 0) +
+                        .006) {
               out.add(
                   '${i.name} is ${fashionMoney(i.price, o.currency)} in this order, but ${price == null ? 'has no price' : 'costs ${fashionMoney(price, o.currency)}'} in the store.');
             }
@@ -851,7 +870,7 @@ class FashionService {
           }));
 
   /// Payments kept in the same database as the orders.
-  late final payments = PaymentService(db: _givenDb, uid: _uid);
+  late final payments = _givenPay ?? PaymentService(db: _givenDb, uid: _uid);
 
   Future<void> setSellerPaid(FashionOrder o, bool paid) => _try(() => _orders
       .doc(o.id)
@@ -1007,6 +1026,8 @@ String fashionAgreedMessage(FashionOrder o, {String howToPay = ''}) => [
       if (o.delivery)
         'Delivery: ${o.deliveryFee == 0 ? 'free' : fashionMoney(o.deliveryFee ?? 0, o.currency)}',
       'Total: ${fashionMoney(o.total, o.currency)}',
+      if (o.paid && o.pay.paid) 'Paid: ${o.pay.money}. Thank you.',
+      if (o.stillToPay != null) 'Still to pay: ${o.stillToPay}',
       if (howToPay.isNotEmpty) 'How to pay: $howToPay',
       'Thank you.',
     ].join('\n');

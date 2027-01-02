@@ -142,7 +142,7 @@ class _PayWaysState extends State<PayWays> {
                 _card(
                     Icons.credit_card_rounded,
                     'Pay by card or online',
-                    'Safe and quick on Stripe’s page, once we confirm your order.',
+                    'Pay now on Stripe’s safe page.',
                     byCard,
                     () => choose(payOnline)),
                 _card(
@@ -187,6 +187,9 @@ class PayBox extends StatefulWidget {
   /// service itself: that can be about someone's health.
   final String name;
   final PaymentService? service;
+
+  /// Opens the payment page by itself, right after a checkout.
+  final bool payNow;
   final Future<bool> Function(BuildContext, Uri) openLink;
   const PayBox(
       {super.key,
@@ -196,6 +199,7 @@ class PayBox extends StatefulWidget {
       this.due,
       this.name = 'booking',
       this.service,
+      this.payNow = false,
       this.openLink = openStoreWhatsApp});
 
   @override
@@ -211,6 +215,11 @@ class _PayBoxState extends State<PayBox> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.payNow && widget.due != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pay();
+      });
+    }
   }
 
   @override

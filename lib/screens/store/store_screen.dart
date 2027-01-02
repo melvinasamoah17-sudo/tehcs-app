@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../services/exchange_rate.dart';
 import '../../services/region_service.dart';
 import '../../services/store_service.dart';
 import '../../theme/app_theme.dart';
@@ -96,7 +97,7 @@ class _StoreScreenState extends State<StoreScreen> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge(
-            [_service.products, _cart, RegionService.notifier]),
+            [_service.products, _cart, RegionService.notifier, ExchangeRate.ghsPerGbp]),
         builder: (context, _) => widget.tabSearch != null
             ? Column(children: [
                 Padding(
@@ -246,6 +247,11 @@ class _StoreScreenState extends State<StoreScreen> {
                     style: GoogleFonts.inter(color: Dash.red)),
               ),
             ),
+          SliverToBoxAdapter(
+            child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: RateCredit(shown)),
+          ),
           if (shown.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
@@ -423,7 +429,8 @@ class _ProductSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([cart, RegionService.notifier]),
+        listenable: Listenable.merge(
+            [cart, RegionService.notifier, ExchangeRate.ghsPerGbp]),
         builder: (context, _) {
           final region = RegionService.current;
           final quantity = cart.quantityOf(product.id);
@@ -524,7 +531,11 @@ class _StoreHomeStripState extends State<StoreHomeStrip> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable:
-            Listenable.merge([_service.products, RegionService.notifier]),
+            Listenable.merge([
+          _service.products,
+          RegionService.notifier,
+          ExchangeRate.ghsPerGbp
+        ]),
         builder: (context, _) {
           final region = RegionService.current;
           final newest = (_service.products.value ?? [])
