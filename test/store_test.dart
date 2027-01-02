@@ -12,7 +12,9 @@ import 'package:tehcs_app/screens/store/store_cart_screen.dart';
 import 'package:tehcs_app/screens/store/store_screen.dart';
 import 'package:tehcs_app/services/exchange_rate.dart';
 import 'package:tehcs_app/services/fashion_service.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:tehcs_app/services/payment_service.dart';
+import 'package:tehcs_app/services/push_service.dart';
 import 'package:tehcs_app/services/region_service.dart';
 import 'package:tehcs_app/services/store_service.dart';
 
@@ -373,6 +375,18 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  testWidgets('an alert shows while the app is open', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+        scaffoldMessengerKey: PushService.messenger,
+        home: const Scaffold()));
+    PushService.show(const RemoteNotification(
+        title: 'New store order', body: 'Ama • order ABC234'));
+    await tester.pump();
+    expect(find.text('New store order\nAma • order ABC234'), findsOneWidget);
+    PushService.show(null);
+    await tester.pumpAndSettle(const Duration(seconds: 7));
   });
 
   for (final (width, scale) in [(411.0, 1.0), (320.0, 1.0), (360.0, 1.6)]) {

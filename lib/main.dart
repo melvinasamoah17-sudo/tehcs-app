@@ -15,6 +15,7 @@ import 'screens/auth/login_screen.dart';
 import 'screens/auth/lock_screen.dart';
 import 'services/app_lock.dart';
 import 'services/call_service.dart';
+import 'services/push_service.dart';
 import 'services/session_control.dart';
 
 void main() async {
@@ -171,6 +172,7 @@ class _TEHCSAppState extends State<TEHCSApp> with WidgetsBindingObserver {
         title: 'TEHCS',
         debugShowCheckedModeBanner: false,
         navigatorKey: _navigatorKey,
+        scaffoldMessengerKey: PushService.messenger,
         builder: (_, child) =>
             AppLockGate(onSignOut: _signOutToLogin, child: child!),
         theme: AppTheme.theme,

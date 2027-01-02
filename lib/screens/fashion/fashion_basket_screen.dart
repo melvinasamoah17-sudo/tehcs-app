@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/fashion_service.dart';
 import '../../services/payment_service.dart';
+import '../../services/push_service.dart';
 import '../../services/region_service.dart';
 import '../../services/store_service.dart';
 import '../../theme/app_theme.dart';
@@ -109,6 +110,8 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
           ),
           region);
       widget.basket.remove(lines);
+      // Now there is something to be told about.
+      await PushService.init();
       if (!mounted) return;
       // The order is saved; WhatsApp is for agreeing how to pay.
       final online = _payment == payOnline;
