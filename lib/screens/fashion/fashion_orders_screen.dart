@@ -309,6 +309,27 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
         },
       );
 
+  /// What happens next, right after paying.
+  void _thanks(FashionOrder o) => showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.check_circle_rounded,
+              size: 52, color: AppTheme.green),
+          title: const Text('Payment received'),
+          content: Text(
+              !o.delivery
+                  ? 'Thank you! We tell you when order ${o.ref} is ready to collect.'
+                  : o.deliveryFee != null
+                      ? 'Thank you! We are getting order ${o.ref} ready.'
+                      : 'Thank you! Our delivery person will call you on ${o.phone} to agree the delivery price. Please keep your phone near you.',
+              textAlign: TextAlign.center),
+          actions: [
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          ],
+        ),
+      );
+
   Widget _payment(FashionOrder o) => _box('Payment', [
           _row('Paying by', o.payment),
           _row(
@@ -328,6 +349,7 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
                 due: o.due,
                 name: 'order ${o.ref}',
                 payNow: widget.payNow,
+                onPaid: () => _thanks(o),
                 service: widget.service.payments),
           if (o.stillToPay != null) _row('Still to pay', '${o.stillToPay}'),
           if (widget.manage && o.fromSeller && o.paid)
@@ -335,7 +357,9 @@ class _FashionOrderScreenState extends State<FashionOrderScreen> {
                 o.sellerPaid ? 'Paid by TEHCS' : 'Still with TEHCS'),
           if (!widget.manage && o.delivery && o.payment == payOnline && o.deliveryFee == null)
             Text(
-                'You pay for the items now. We agree the delivery cost with you by phone or text; you pay that separately.',
+                o.paid
+                    ? 'Our delivery person will call you on ${o.phone} to agree the delivery price.'
+                    : deliveryByPhone,
                 style: _small),
           if (widget.seller)
             Text(

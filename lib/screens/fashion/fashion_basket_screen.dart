@@ -321,7 +321,7 @@ class _FashionBasketScreenState extends State<FashionBasketScreen> {
               _payment != payOnline
                   ? 'Nothing is charged now. We agree the final price, the payment and the delivery with you by phone or in person, then text you the details.'
                   : _delivery
-                      ? 'You pay for the items now. The delivery cost is agreed with you afterwards and paid separately.'
+                      ? deliveryByPhone
                       : 'You pay for the items now.',
               style: small),
           if (_message != null)

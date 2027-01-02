@@ -38,6 +38,10 @@ class Money {
 /// words are in functions/payments.js and manage/payments.js.
 const payOnline = 'Pay online (card and more)';
 const payOnlineHow = 'Open this order in the TEHCS app and tap Pay now.';
+
+/// At a checkout, and on an order that still has to be paid.
+const deliveryByPhone =
+    'You pay for the items now. Our delivery person then calls you to agree the delivery price, which you pay separately.';
 const payOnlinePaid =
     'Your items are paid, thank you. You can pay the delivery cost by bank transfer or when the order arrives.';
 

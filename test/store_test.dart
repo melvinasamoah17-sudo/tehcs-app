@@ -235,7 +235,9 @@ void main() {
               open: (u) async => (opened..add(u)).isNotEmpty,
               call: (name, data) async {
                 calls.add('$name ${data['kind']}');
-                return {'url': 'https://checkout/x', 'paymentId': 'p1'};
+                return name == 'checkPayment'
+                    ? {'status': 'paid'}
+                    : {'url': 'https://checkout/x', 'paymentId': 'p1'};
               }));
       RegionService.notifier.value = AppRegion.uk;
     });
@@ -349,6 +351,25 @@ void main() {
         expect(calls, ['startPayment fashion']);
         expect('${opened.single}', 'https://checkout/x');
         expect(find.text('Pay £5.00 now by card'), findsOneWidget);
+        // Back from paying.
+        for (final s in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(s);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Payment received'), findsOneWidget);
+        expect(
+            find.textContaining(
+                'delivery person will call you on 07700900123 to agree the delivery price'),
+            findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       });
     }

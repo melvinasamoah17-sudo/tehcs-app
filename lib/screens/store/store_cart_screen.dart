@@ -320,7 +320,7 @@ class _StoreCartScreenState extends State<StoreCartScreen> {
           const SizedBox(height: 8),
           Text(
               _payment == payOnline
-                  ? 'You pay for the items now. The delivery cost is agreed with you afterwards and paid separately.'
+                  ? deliveryByPhone
                   : 'Nothing is charged now. You pay after we confirm your order and the delivery cost.',
               style: GoogleFonts.inter(fontSize: 13, color: Dash.textMid)),
           if (_problem != null)

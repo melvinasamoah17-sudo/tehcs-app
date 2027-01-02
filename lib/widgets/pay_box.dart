@@ -190,6 +190,9 @@ class PayBox extends StatefulWidget {
 
   /// Opens the payment page by itself, right after a checkout.
   final bool payNow;
+
+  /// The customer is back and has paid.
+  final VoidCallback? onPaid;
   final Future<bool> Function(BuildContext, Uri) openLink;
   const PayBox(
       {super.key,
@@ -200,6 +203,7 @@ class PayBox extends StatefulWidget {
       this.name = 'booking',
       this.service,
       this.payNow = false,
+      this.onPaid,
       this.openLink = openStoreWhatsApp});
 
   @override
@@ -259,6 +263,7 @@ class _PayBoxState extends State<PayBox> with WidgetsBindingObserver {
           _problem = 'This is not paid yet. You can try again.';
         }
         _waiting = null;
+        if (status == 'paid' && mounted) widget.onPaid?.call();
       });
 
   /// Another way to pay, agreed with the team of that country.
