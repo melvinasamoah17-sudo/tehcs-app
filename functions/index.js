@@ -4,7 +4,7 @@ const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const zlib = require('zlib');
-const { bookingNews, ownerNews, placeNews } = require('./stays');
+const { bookingNews, ownerNews, placeNews, payoutNews, complaintNews, reviewNews, ratingOf } = require('./stays');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -254,11 +254,12 @@ exports.onFashionSellerUpdated = onDocumentUpdated(
 // ─────────────────────────────────────────────────────────
 // TEHCS STAYS: who is told what is in stays.js
 // ─────────────────────────────────────────────────────────
-const stayAlerts = (path, news) => onDocumentWritten(
+const stayAlerts = (path, news, also = async () => {}) => onDocumentWritten(
   { document: path, region: FIRESTORE_REGION },
   async (event) => {
     const before = event.data.before.exists ? event.data.before.data() : null;
     const after = event.data.after.exists ? event.data.after.data() : null;
+    await also(after ?? before);
     for (const n of news(event.params.id, before, after)) {
       const tokens = n.to === 'admin' ? await tokensForEmails([ADMIN_EMAIL]) : await tokensForUid(n.to);
       await sendPush(tokens, n.title, n.body, { type: 'stay', id: event.params.id });
@@ -268,6 +269,16 @@ const stayAlerts = (path, news) => onDocumentWritten(
 exports.onStayBooking = stayAlerts('stay_bookings/{id}', (_, before, after) => bookingNews(before, after));
 exports.onStayOwner = stayAlerts('stay_owners/{id}', ownerNews);
 exports.onStayPlace = stayAlerts('stay_properties/{id}', (_, before, after) => placeNews(before, after));
+exports.onStayPayout = stayAlerts('stay_payouts/{id}', (_, before, after) => payoutNews(before, after));
+exports.onStayComplaint = stayAlerts('stay_complaints/{id}', (_, before, after) => complaintNews(before, after));
+// A place carries its own average, so a list of places needs no reviews.
+exports.onStayReview = stayAlerts('stay_reviews/{id}', (_, before, after) => reviewNews(before, after),
+  (review) => db.runTransaction(async (tx) => {
+    const place = db.collection('stay_properties').doc(review.propertyId);
+    const all = await tx.get(db.collection('stay_reviews')
+      .where('propertyId', '==', review.propertyId).where('hidden', '==', false));
+    if ((await tx.get(place)).exists) tx.update(place, ratingOf(all.docs.map((d) => d.data())));
+  }));
 
 // ─────────────────────────────────────────────────────────
 // VOICE / VIDEO CALLS (Agora)

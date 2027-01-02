@@ -87,7 +87,10 @@ service cloud.firestore {
         && request.resource.data.currency in ['GBP', 'GHS'];
       allow update: if isAdmin()
         && resource.data.provider == 'manual'
-        && request.resource.data.status in ['refunded', 'void']
+        && request.resource.data.status in ['refunded', 'part_refunded', 'void']
+        && request.resource.data.refunded is int
+        && request.resource.data.refunded >= 0
+        && request.resource.data.refunded <= resource.data.amount
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'refunded', 'updatedAt']);
     }
@@ -503,7 +506,8 @@ service cloud.firestore {
                 'lengths', 'active', 'updatedAt']) ||
               (request.resource.data.status == 'pending'
                 && request.resource.data.reason == '' && validCity()
-                && !changed().hasAny(['ownerId', 'ownerName', 'ownerOk', 'createdAt'])
+                && !changed().hasAny(['ownerId', 'ownerName', 'ownerOk', 'createdAt',
+                     'rating', 'reviews'])
                 && request.resource.data.keys().hasOnly(resource.data.keys()))));
       allow delete: if isAdmin() ||
         (request.auth != null && resource.data.ownerId == request.auth.uid
@@ -599,6 +603,95 @@ service cloud.firestore {
         && request.resource.data.email == request.auth.token.email
         && getAfter(/databases/$(database)/documents/stay_bookings/$(docId)).data.uid == request.auth.uid;
       allow update, delete: if isAdmin();
+    }
+
+    // What TEHCS owes and paid the owner for a booking. The guest can't see it.
+    match /stay_payouts/{docId} {
+      allow read: if isAdmin() ||
+        (request.auth != null && resource.data.ownerId == request.auth.uid);
+      allow write: if isAdmin();
+    }
+    // Where TEHCS sends an owner's money. Only the two of them can open it.
+    match /stay_pay_to/{userId} {
+      function mine() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+      allow read: if isAdmin() || mine();
+      allow create, update: if mine()
+        && exists(/databases/$(database)/documents/stay_owners/$(userId))
+        && request.resource.data.keys().hasOnly(['text', 'updatedAt'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 300
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin() || mine();
+    }
+
+    function stayBooking(id) {
+      return get(/databases/$(database)/documents/stay_bookings/$(id)).data;
+    }
+    // Problems of guests, for TEHCS only: they can be about the owner.
+    match /stay_complaints/{docId} {
+      allow read: if isAdmin() ||
+        (request.auth != null && resource.data.uid == request.auth.uid);
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['bookingId', 'ref', 'uid',
+             'guestName', 'propertyId', 'ownerId', 'title', 'city', 'kind',
+             'text', 'status', 'answer', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && stayBooking(request.resource.data.bookingId).uid == request.auth.uid
+        && stayBooking(request.resource.data.bookingId).status in
+             ['confirmed', 'cancel_asked', 'cancelled']
+        && request.resource.data.diff(stayBooking(request.resource.data.bookingId))
+             .unchangedKeys().hasAll(['ref', 'guestName', 'propertyId', 'ownerId', 'title', 'city'])
+        && request.resource.data.status == 'open'
+        && request.resource.data.answer == ''
+        && request.resource.data.kind is string
+        && request.resource.data.kind.size() <= 60
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    // Reviews: one for each booking, under the same id, by a guest whose stay
+    // is over. The admin can hide one; the average at the place is kept by
+    // the server.
+    match /stay_reviews/{docId} {
+      function words() {
+        let d = request.resource.data;
+        return d.rating is int && d.rating >= 1 && d.rating <= 5
+          && d.comment is string && d.comment.size() <= 1000
+          && d.updatedAt == request.time;
+      }
+      function stayed() {
+        let b = stayBooking(docId);
+        let d = request.resource.data;
+        return b.uid == request.auth.uid && b.status == 'confirmed'
+          && timestamp.date(int(b.checkOut[0:4]), int(b.checkOut[5:7]),
+               int(b.checkOut[8:10])) <= request.time
+          && d.propertyId == b.propertyId && d.ownerId == b.ownerId
+          && d.title == b.title;
+      }
+      allow read: if isAdmin() || (request.auth != null &&
+        (resource == null || resource.data.hidden == false
+          || resource.data.uid == request.auth.uid));
+      allow create: if request.auth != null && words() && stayed()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'propertyId',
+             'ownerId', 'title', 'rating', 'comment', 'hidden', 'createdAt',
+             'updatedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.hidden == false
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin() || (request.auth != null && words()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['rating', 'comment', 'updatedAt']));
+      allow delete: if isAdmin() ||
+        (request.auth != null && resource.data.uid == request.auth.uid);
     }
 
     // The exact address, apart from the rest because customers can't see it.

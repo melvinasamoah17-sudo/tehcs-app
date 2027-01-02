@@ -9,7 +9,7 @@ const { HttpsError } = require('firebase-functions/v2/https');
 
 // A new part of the app that takes money needs a line here, and its amount in
 // `whatIsOwed`. New services and shops use the two that exist.
-const PLACES = { booking: 'bookings', fashion: 'fashion_orders' };
+const PLACES = { booking: 'bookings', fashion: 'fashion_orders', stay: 'stay_bookings' };
 // Flutterwave for GHS is added here once TEHCS has an account.
 const PROVIDERS = { GBP: 'stripe' };
 // The choice at checkout for paying at once; same words as in the app.
@@ -31,6 +31,7 @@ const STORE = 'Twitchempire Store';
 /** How a payment is named on receipts and on the Payments page. */
 function describe(kind, d) {
   if (kind === 'booking') return { what: d.service || 'Booking', category: d.category || '' };
+  if (kind === 'stay') return { what: `Stay ${d.ref}`, category: 'TEHCS Stays' };
   return !d.vendorId && d.vendorName === STORE
     ? { what: `Store order ${d.ref}`, category: STORE }
     : { what: `Fashion order ${d.ref}`, category: 'Fashion & Style' };
@@ -67,6 +68,14 @@ function whatIsOwed(kind, d) {
     const price = parsePrice(d.agreedPrice);
     if (!price) return 'The price is not agreed yet. TEHCS will contact you.';
     return { ...price, parts: [{ name: `TEHCS booking ${d.date || ''}`.trim(), amount: price.amount }] };
+  }
+  if (kind === 'stay') {
+    if (d.status === 'requested') return 'TEHCS confirms this stay first. Then you can pay.';
+    if (d.status === 'cancel_asked') return 'You asked to cancel this stay, so please do not pay for it now.';
+    if (d.status !== 'confirmed') return 'This stay is not available, so there is nothing to pay.';
+    const amount = Math.round(d.total * 100);
+    if (!(amount >= 30)) return 'This is too little to pay online. Please choose another way to pay.';
+    return { amount, currency: d.currency, parts: [{ name: `TEHCS stay ${d.ref}`, amount }] };
   }
   const now = d.status === 'placed'; // paying at checkout: `checkOrder` looks at the prices
   if (now && d.payment !== PAY_ONLINE) return 'TEHCS confirms this order first. Then you can pay.';
@@ -329,7 +338,7 @@ function makePayments({ db, admin, key, notify = async () => {}, fetch = globalT
         kind,
         recordId: id,
         uid: auth.uid,
-        customer: now.clientName || now.customerName || '',
+        customer: now.clientName || now.customerName || now.guestName || '',
         email: email ?? '',
         ...describe(kind, now),
         parts: owed.parts,

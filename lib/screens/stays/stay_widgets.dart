@@ -85,6 +85,34 @@ Future<bool> stayDo(BuildContext context, Future<void> Function() work,
   return ok;
 }
 
+/// "★ 4.8 (12 reviews)", or nothing without reviews.
+class StayRating extends StatelessWidget {
+  final StayProperty property;
+  const StayRating(this.property, {super.key});
+
+  
+  Widget build(BuildContext context) {
+    final p = property;
+    if (p.rating == null || p.reviews == 0) return const SizedBox.shrink();
+    final count = p.reviews == 1 ? '1 review' : '${p.reviews} reviews';
+    return Semantics(
+      label: '${p.rating} of 5 stars, $count',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.star_rounded, size: 18, color: stayInk),
+          const SizedBox(width: 4),
+          Flexible(
+              child: Text('${p.rating!.toStringAsFixed(1)} ($count)',
+                  style: staySmall.copyWith(
+                      fontWeight: FontWeight.w700, color: Dash.text))),
+        ]),
+      ),
+    );
+  }
+}
+
 /// "GH₵ 450 a night", with the other prices smaller below.
 class StayPrices extends StatelessWidget {
   final StayProperty property;
@@ -158,6 +186,7 @@ class StayCard extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text('${property.type} in ${property.where}',
                               style: staySmall),
+                          StayRating(property),
                           const SizedBox(height: 6),
                           Text(property.rooms, style: staySmall),
                           const SizedBox(height: 10),

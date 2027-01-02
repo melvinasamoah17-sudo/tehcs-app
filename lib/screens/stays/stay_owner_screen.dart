@@ -8,6 +8,7 @@ import '../../theme/dash_theme.dart';
 import '../fashion/fashion_widgets.dart' show fashionChat;
 import 'my_stays_screen.dart';
 import 'stay_calendar.dart';
+import 'stay_earnings_screen.dart';
 import 'stay_form.dart';
 import 'stay_screen.dart';
 import 'stay_widgets.dart';
@@ -162,6 +163,18 @@ class _StayOwnerScreenState extends State<StayOwnerScreen> {
                                 : '$waiting guests wait for your answer'));
                   },
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                        foregroundColor: stayInk,
+                        minimumSize: const Size(48, 48)),
+                    onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) =>
+                                StayEarningsScreen(service: _service))),
+                    icon: const Icon(Icons.payments_outlined),
+                    label: const Text('My earnings')),
                 const SizedBox(height: 16),
                 if (list.isEmpty)
                   const FashionMessage(Icons.add_home_outlined,
@@ -174,7 +187,10 @@ class _StayOwnerScreenState extends State<StayOwnerScreen> {
                         context,
                         MaterialPageRoute(
                             builder: (_) => StayScreen(
-                                property: p, settings: settings, own: true))),
+                                property: p,
+                                settings: settings,
+                                own: true,
+                                service: _service))),
                     below: _below(me, settings, p),
                   ),
               ]);

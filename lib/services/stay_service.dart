@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import 'place_search.dart';
 import 'stay_booking.dart';
+import 'stay_money.dart';
 
 // TEHCS Stays: places to stay, their owners and the cities. The management
 // site (manage/stays.js) uses the same data: keep the two in step.
@@ -181,6 +182,10 @@ class StayProperty {
   /// The owner's own switch.
   final bool active;
   final DateTime? createdAt;
+
+  /// The average of the reviews, kept by the server. Null without any.
+  final double? rating;
+  final int reviews;
   const StayProperty({
     this.id = '',
     this.ownerId = '',
@@ -214,6 +219,8 @@ class StayProperty {
     this.reason = '',
     this.active = true,
     this.createdAt,
+    this.rating,
+    this.reviews = 0,
   });
 
   factory StayProperty.fromMap(String id, Map<String, dynamic> m) =>
@@ -250,6 +257,8 @@ class StayProperty {
         reason: _text(m['reason']),
         active: m['active'] != false,
         createdAt: (m['createdAt'] as Timestamp?)?.toDate(),
+        rating: _num(m['rating']),
+        reviews: _int(m['reviews'], 0),
       );
 
   /// What the owner fills in. Who owns it and whether it is approved are
@@ -354,6 +363,14 @@ class StayService {
       _db.collection('stay_calendar');
   CollectionReference<Map<String, dynamic>> get _bookings =>
       _db.collection('stay_bookings');
+  CollectionReference<Map<String, dynamic>> get _payouts =>
+      _db.collection('stay_payouts');
+  CollectionReference<Map<String, dynamic>> get _payTo =>
+      _db.collection('stay_pay_to');
+  CollectionReference<Map<String, dynamic>> get _complaints =>
+      _db.collection('stay_complaints');
+  CollectionReference<Map<String, dynamic>> get _reviews =>
+      _db.collection('stay_reviews');
   CollectionReference<Map<String, dynamic>> get _owners =>
       _db.collection('stay_owners');
   String get uid => _uid();
@@ -567,6 +584,14 @@ class StayService {
   /// Takes away an owner's places and details when they delete their account.
   Future<void> deleteAllMine() => _try(() async {
         try {
+          final mine = await _reviews.where('uid', isEqualTo: uid).get();
+          for (final d in mine.docs) {
+            await d.reference.delete();
+          }
+        } on FirebaseException catch (e) {
+          if (e.code != 'permission-denied') rethrow;
+        }
+        try {
           if (!(await _owners.doc(uid).get()).exists) return;
         } on FirebaseException catch (e) {
           // Everyone may look at their own record, so a refusal means that
@@ -578,9 +603,15 @@ class StayService {
             _sorted(await _properties.where('ownerId', isEqualTo: uid).get());
         // Look at all of them first, so nothing is half deleted.
         await _noGuests([for (final p in places) p.id]);
+        final owed = await _payouts.where('ownerId', isEqualTo: uid).get();
+        if (owed.docs.any((d) => d.data()['status'] == 'open')) {
+          throw const StayException(
+              'TEHCS still has to settle a stay at your place. Please message TEHCS first.');
+        }
         for (final p in places) {
           await delete(p);
         }
+        await _payTo.doc(uid).delete();
         await _owners.doc(uid).delete();
       });
 
@@ -747,6 +778,91 @@ class StayService {
               'cancelAskedAt': FieldValue.serverTimestamp(),
               'updatedAt': FieldValue.serverTimestamp()
             }));
+
+  // ── Money of owners ──
+
+  Stream<List<StayPayout>> payouts() => _payouts
+      .where('ownerId', isEqualTo: uid)
+      .snapshots()
+      .map((s) => [for (final d in s.docs) StayPayout.fromMap(d.id, d.data())]);
+
+  /// Where TEHCS sends my money, in my own words.
+  Stream<String> payTo() => _payTo
+      .doc(uid)
+      .snapshots()
+      .map((d) => _text(d.data()?['text']));
+
+  Future<void> savePayTo(String text) =>
+      _try(() => _payTo.doc(uid).set(
+          {'text': text, 'updatedAt': FieldValue.serverTimestamp()}));
+
+  // ── Problems and reviews ──
+
+  Stream<List<StayComplaint>> complaints() => _complaints
+      .where('uid', isEqualTo: uid)
+      .snapshots()
+      .map((s) => [
+            for (final d in s.docs) StayComplaint.fromMap(d.id, d.data())
+          ]..sort((a, b) => (b.createdAt ?? DateTime.now())
+              .compareTo(a.createdAt ?? DateTime.now())));
+
+  Future<void> complain(StayBooking b, String kind, String text) =>
+      _try(() => _complaints.add({
+            'bookingId': b.id,
+            'ref': b.ref,
+            'uid': uid,
+            'guestName': b.guestName,
+            'propertyId': b.propertyId,
+            'ownerId': b.ownerId,
+            'title': b.title,
+            'city': b.city,
+            'kind': kind,
+            'text': text,
+            'status': 'open',
+            'answer': '',
+            'createdAt': FieldValue.serverTimestamp(),
+          }));
+
+  static List<StayReview> _reviewList(QuerySnapshot<Map<String, dynamic>> s) =>
+      [for (final d in s.docs) StayReview.fromMap(d.id, d.data())]..sort(
+          (a, b) => (b.createdAt ?? DateTime.now())
+              .compareTo(a.createdAt ?? DateTime.now()));
+
+  /// What guests say about a place, newest first.
+  Future<List<StayReview>> reviewsOf(String propertyId) =>
+      _try(() async => _reviewList(await _reviews
+          .where('propertyId', isEqualTo: propertyId)
+          .where('hidden', isEqualTo: false)
+          .limit(100)
+          .get()));
+
+  Stream<List<StayReview>> myReviews() =>
+      _reviews.where('uid', isEqualTo: uid).snapshots().map(_reviewList);
+
+  /// One review for each finished stay; saving again changes it.
+  Future<void> review(StayBooking b, int rating, String comment,
+          {required bool again}) =>
+      _try(() {
+        final doc = _reviews.doc(b.id);
+        final words = {
+          'rating': rating,
+          'comment': comment,
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
+        if (again) return doc.update(words);
+        final first = b.guestName.trim().split(RegExp(r'\s+')).first;
+        return doc.set({
+          ...words,
+          'uid': uid,
+          // Everyone can read this, so only the first name.
+          'name': first.length > 40 ? first.substring(0, 40) : first,
+          'propertyId': b.propertyId,
+          'ownerId': b.ownerId,
+          'title': b.title,
+          'hidden': false,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      });
 
   /// A failure only leaves an unused photo behind.
   Future<void> _forget(List<String> urls) async {

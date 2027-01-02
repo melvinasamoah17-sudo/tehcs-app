@@ -9,13 +9,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tehcs_app/screens/stays/my_stays_screen.dart';
 import 'package:tehcs_app/screens/stays/stay_book_screen.dart';
 import 'package:tehcs_app/screens/stays/stay_calendar.dart';
+import 'package:tehcs_app/screens/stays/stay_earnings_screen.dart';
 import 'package:tehcs_app/screens/stays/stay_form.dart';
 import 'package:tehcs_app/screens/stays/stay_owner_screen.dart';
 import 'package:tehcs_app/screens/stays/stay_screen.dart';
 import 'package:tehcs_app/screens/stays/stays_home_screen.dart';
+import 'package:tehcs_app/services/payment_service.dart';
 import 'package:tehcs_app/services/place_search.dart';
 import 'package:tehcs_app/services/region_service.dart';
 import 'package:tehcs_app/services/stay_booking.dart';
+import 'package:tehcs_app/services/stay_money.dart';
 import 'package:tehcs_app/services/stay_service.dart';
 
 const _owner = StayOwner(id: 'ama', name: 'Ama Homes', status: 'approved');
@@ -95,6 +98,10 @@ void main() {
       db.collection('stay_settings').doc('main').set(m);
   Future<Map<String, dynamic>> only(String path) async =>
       (await db.collection(path).get()).docs.single.data();
+  Map<String, dynamic> paid(int amount, [Map<String, dynamic> x = const {}]) => {
+        'id': 'pay', 'by': 'manual', 'status': 'paid', 'amount': amount, //
+        'currency': 'GHS', 'refunded': 0, 'test': false, ...x
+      };
   Future<StayProperty> add({String status = 'approved'}) async {
     await stays.save(_flat, _owner, _at, newPhotos: [_pixel]);
     final d = (await db.collection('stay_properties').get()).docs.last;
@@ -310,6 +317,10 @@ void main() {
     final d = (await db.collection('stay_bookings').get()).docs.single;
     expect([d['checkIn'], d['checkOut']], [on(8), on(10)]);
 
+    // The same page, with payments that the test can reach.
+    await t.pumpWidget(const SizedBox());
+    await open(
+        t, MyStaysScreen(service: stays, payments: PaymentService(db: db)));
     await d.reference.update({
       'status': 'confirmed',
       'address': 'Flat 2, 1 Oxford Street',
@@ -318,6 +329,9 @@ void main() {
     await settle(t);
     expect(find.text('Flat 2, 1 Oxford Street'), findsOneWidget);
     expect(find.text('MoMo 055'), findsOneWidget);
+    await d.reference.update({'payState': paid(90000)});
+    await settle(t);
+    expect(find.text('MoMo 055'), findsNothing);
     await tap(find.text('Cancel'));
     expect(find.textContaining('You get back half').evaluate().length +
         find.textContaining('everything you paid').evaluate().length +
@@ -353,6 +367,195 @@ void main() {
     await t.tap(find.byKey(ValueKey(night)));
     await settle(t);
     expect((await stays.taken([p.id]))[p.id], isEmpty);
+  });
+
+  testWidgets('a guest pays by card, then tells a problem and reviews',
+      (t) async {
+    await add();
+    user = 'efua';
+    await db.doc('payment_settings/main').set({'GBP': true});
+    final stay = db.doc('stay_bookings/b');
+    await stay.set({
+      'ref': 'ABC234', 'uid': 'efua', 'guestName': 'Efua Mensah', //
+      'propertyId': 'p', 'ownerId': 'ama', 'title': 'Soho studio',
+      'city': 'London', 'currency': 'GBP', 'status': 'requested',
+      'checkIn': stayIso(inDays(10, 12).from),
+      'checkOut': stayIso(inDays(10, 12).to), 'guests': 1, 'total': 300.5,
+    });
+    final asked = <Object?>[];
+    final payments = PaymentService(
+        db: db,
+        uid: () => 'efua',
+        call: (name, data) async {
+          asked.addAll([name, data['kind'], data['id']]);
+          return {'url': 'https://pay.example.com', 'paymentId': 'q'};
+        },
+        open: (_) async => true);
+    await open(t, MyStaysScreen(service: stays, payments: payments));
+    Future<void> tap(String s) async {
+      await t.tap(find.text(s));
+      await settle(t);
+    }
+
+    expect(find.textContaining('by card'), findsNothing);
+    expect(find.text('Report a problem'), findsNothing);
+    await stay.update({'status': 'confirmed'});
+    await settle(t);
+    await tap('Pay £300.50 now by card');
+    expect(asked, ['startPayment', 'stay', 'b']);
+    await stay.update({
+      'payState': paid(30050, {'currency': 'GBP', 'by': 'stripe'})
+    });
+    await settle(t);
+    expect(find.textContaining('Paid: £300.50'), findsOneWidget);
+    expect(find.text('Review your stay'), findsNothing);
+
+    await tap('Report a problem');
+    await tap('Send');
+    expect(find.text('Please choose one.'), findsOneWidget);
+    await tap('What is wrong?');
+    await t.tap(find.text('It is not clean').last);
+    await settle(t);
+    await t.enterText(find.byType(TextFormField).last, 'Dust everywhere');
+    await tap('Send');
+    final c = await only('stay_complaints');
+    expect([c['bookingId'], c['kind'], c['text'], c['status'], c['uid']],
+        ['b', 'It is not clean', 'Dust everywhere', 'open', 'efua']);
+    final doc = (await db.collection('stay_complaints').get()).docs.single;
+    await doc.reference.update({'status': 'solved', 'answer': 'We clean now.'});
+    await settle(t);
+    expect(find.text('TEHCS: We clean now.'), findsOneWidget);
+
+    await stay.update({
+      'checkIn': stayIso(inDays(-3, 0).from),
+      'checkOut': stayIso(inDays(-3, -1).to)
+    });
+    await settle(t);
+    await tap('Review your stay');
+    await tap('Send review');
+    expect(find.text('Please tap the stars first.'), findsOneWidget);
+    await t.tap(find.byTooltip('4 stars'));
+    await t.enterText(find.byType(TextField), 'Lovely');
+    await tap('Send review');
+    final r = (await db.doc('stay_reviews/b').get()).data()!;
+    expect([r['rating'], r['comment'], r['name'], r['hidden']],
+        [4, 'Lovely', 'Efua', false]);
+    await tap('Change your review');
+    await t.tap(find.byTooltip('5 stars'));
+    await settle(t);
+    await tap('Send review');
+    expect((await db.doc('stay_reviews/b').get())['rating'], 5);
+
+    // Cancelled: what comes back, then what came back.
+    await stay.update({
+      'status': 'cancelled', 'refundDue': 15025, //
+      'checkIn': stayIso(inDays(3, 5).from),
+      'checkOut': stayIso(inDays(3, 5).to)
+    });
+    await settle(t);
+    expect(find.text('You get back £150.25.'), findsOneWidget);
+    await stay.update({
+      'payState': paid(30050, {
+        'currency': 'GBP', 'by': 'stripe', //
+        'refunded': 15025, 'status': 'part_refunded'
+      })
+    });
+    await settle(t);
+    expect(find.text('You get back £150.25.'), findsNothing);
+    expect(find.textContaining('£150.25 given back'), findsOneWidget);
+    // Nothing of a guest's review stays after deleting the account.
+    await stays.deleteAllMine();
+    expect((await db.collection('stay_reviews').get()).docs, isEmpty);
+  });
+
+  test('the share of the owner', () {
+    StayBooking b(Map<String, dynamic> pay, {String status = 'confirmed'}) =>
+        StayBooking(
+            id: 'b', dates: inDays(1, 4), status: status,
+            payState: PayState.of(pay));
+    StayPayout p(Map<String, dynamic> x) => StayPayout.fromMap('b', {
+          'currency': 'GHS', 'status': 'open', 'rate': 12, //
+          'base': 1350, 'total': 1350, ...x
+        });
+    // The same numbers as in the tests of the management page.
+    expect(p({}).share(b(paid(135000))).amount, 118800);
+    expect(p({}).share(b({})).amount, 118800, reason: 'before paying');
+    expect(
+        p({}).share(b(paid(135000, {'refunded': 67500}))).amount, 59400);
+    expect(
+        p({})
+            .share(b(paid(135000, {'refunded': 67500}), status: 'cancelled'))
+            .amount,
+        67500, reason: 'no commission on a cancelled stay');
+    // Three months: 8% of the first month only.
+    expect(
+        p({'rate': 8, 'base': 9500, 'total': 28500})
+            .share(b(paid(2850000)))
+            .amount,
+        2850000 - 76000);
+    expect(p({'status': 'paid', 'amount': 5}).share(b({})).amount, 5);
+  });
+
+  testWidgets('the owner sees the earnings and says where to pay', (t) async {
+    await db.doc('stay_owners/ama').set({'name': 'Ama', 'status': 'approved'});
+    final p = await add();
+    user = 'efua';
+    await ask(p, inDays(10, 13));
+    final doc = (await db.collection('stay_bookings').get()).docs.single;
+    await doc.reference.update({'status': 'confirmed'});
+    final pay = db.doc('stay_payouts/${doc.id}');
+    await pay.set({
+      'ownerId': 'ama', 'currency': 'GHS', 'status': 'open', //
+      'rate': 12, 'base': 1350, 'total': 1350
+    });
+    user = 'ama';
+    await open(t, StayOwnerScreen(service: stays));
+    await t.tap(find.text('My earnings'));
+    await settle(t);
+    expect(find.text('You get GH₵ 1188.00'), findsOneWidget);
+    expect(find.textContaining('has not paid TEHCS yet'), findsOneWidget);
+    expect(find.textContaining('TEHCS still pays you'), findsNothing);
+    await doc.reference.update({'payState': paid(135000)});
+    await settle(t);
+    expect(find.text('TEHCS still pays you GH₵ 1188.00'), findsOneWidget);
+    await expectLater(stays.deleteAllMine(), throwsA(isA<StayException>()));
+    await pay.update({
+      'status': 'paid', 'amount': 118800, 'method': 'MTN MoMo', //
+      'note': 'TX 77'
+    });
+    await settle(t);
+    expect(find.text('You got GH₵ 1188.00'), findsOneWidget);
+    expect(find.text('Paid by MTN MoMo (TX 77)'), findsOneWidget);
+    await t.tap(find.text('Fill in'));
+    await settle(t);
+    await t.enterText(find.byType(TextFormField), 'MoMo 0241234567, Ama');
+    await t.tap(find.text('Save'));
+    await settle(t);
+    expect((await only('stay_pay_to'))['text'], 'MoMo 0241234567, Ama');
+    expect(find.text('MoMo 0241234567, Ama'), findsOneWidget);
+  });
+
+  testWidgets('a place shows its rating and visible reviews', (t) async {
+    final p = await add();
+    for (final (id, hidden) in [('a', false), ('b', false), ('c', true)]) {
+      await db.doc('stay_reviews/$id').set({
+        'propertyId': p.id, 'name': 'Kofi', 'rating': 4, //
+        'comment': 'Comment $id', 'hidden': hidden
+      });
+    }
+    final m = (await db.doc('stay_properties/${p.id}').get()).data()!;
+    final rated = StayProperty.fromMap(p.id, {...m, 'rating': 4, 'reviews': 2});
+    await open(
+        t,
+        StayScreen(
+            property: rated, settings: const StaySettings(), service: stays));
+    expect(find.text('4.0 (2 reviews)'), findsOneWidget);
+    expect(find.text('Comment a'), findsOneWidget);
+    expect(find.text('Comment c'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await open(t,
+        StayScreen(property: p, settings: const StaySettings(), service: stays));
+    expect(find.text('What guests say'), findsNothing);
   });
 
   testWidgets('customers see nothing until it opens, the admin can look',
@@ -506,6 +709,19 @@ void main() {
     final p = await add();
     await db.doc('stay_owners/ama').set({'name': 'Ama', 'status': 'approved'});
     await ask(p, inDays(10, 12));
+    final b = (await db.collection('stay_bookings').get()).docs.single;
+    await b.reference.update({
+      'status': 'confirmed',
+      'payState': paid(90000, {'status': 'part_refunded', 'refunded': 45000})
+    });
+    await db.doc('stay_payouts/${b.id}').set({
+      'ownerId': 'ama', 'currency': 'GHS', 'status': 'paid', 'rate': 12, //
+      'amount': 39600, 'method': 'AirtelTigo Money', 'note': 'TX 123456789'
+    });
+    await db.collection('stay_complaints').add({
+      'uid': 'ama', 'bookingId': b.id, 'kind': stayProblems.first, //
+      'text': 'Long words about it', 'answer': 'We are looking at it.'
+    });
     const on = StaySettings(open: true, ownersOpen: true, monthly: true);
     for (final page in [
       StaysHomeScreen(service: stays),
@@ -517,6 +733,9 @@ void main() {
       MyStaysScreen(service: stays, settings: on, justSent: true),
       StayRequestsScreen(service: stays),
       StayOwnerCalendar(property: p, service: stays),
+      StayEarningsScreen(service: stays),
+      MyStaysScreen(
+          service: stays, settings: on, payments: PaymentService(db: db)),
     ]) {
       await t.pumpWidget(const SizedBox());
       await open(t, page, size: const Size(320, 568), scale: 1.6);

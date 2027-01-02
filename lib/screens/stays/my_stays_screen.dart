@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../services/payment_service.dart';
 import '../../services/stay_booking.dart';
+import '../../services/stay_money.dart';
 import '../../services/stay_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/dash_theme.dart';
+import '../../widgets/pay_box.dart';
 import '../fashion/fashion_widgets.dart' show fashionChat;
+import 'stay_feedback.dart';
 import 'stay_widgets.dart';
 
 Color _stateColor(StayBooking b) => switch (b.status) {
@@ -18,11 +22,13 @@ Color _stateColor(StayBooking b) => switch (b.status) {
 /// The stays the customer asked for: what comes first, then the past.
 class MyStaysScreen extends StatefulWidget {
   final StayService? service;
+  final PaymentService? payments;
   final StaySettings settings;
   final bool justSent;
   const MyStaysScreen(
       {super.key,
       this.service,
+      this.payments,
       this.settings = const StaySettings(),
       this.justSent = false});
 
@@ -33,6 +39,31 @@ class MyStaysScreen extends StatefulWidget {
 class _MyStaysScreenState extends State<MyStaysScreen> {
   late final _service = widget.service ?? StayService.instance;
   late final _feed = _service.myStays();
+  // These only add to the list: it also shows while they can't be read.
+  List<StayComplaint> _problems = const [];
+  Map<String, StayReview> _reviews = const {};
+  late final _extra = [
+    _service
+        .complaints()
+        .listen((l) => setState(() => _problems = l), onError: (_) {}),
+    _service.myReviews().listen(
+        (l) => setState(() => _reviews = {for (final r in l) r.id: r}),
+        onError: (_) {}),
+  ];
+
+  
+  void initState() {
+    super.initState();
+    _extra;
+  }
+
+  
+  void dispose() {
+    for (final s in _extra) {
+      s.cancel();
+    }
+    super.dispose();
+  }
 
   Future<void> _cancel(StayBooking b) async {
     final asked = b.status == 'requested';
@@ -102,8 +133,21 @@ class _MyStaysScreenState extends State<MyStaysScreen> {
   Widget _card(StayBooking b) => StayBookingBox(b, children: [
         Text(stayMoney(b.total, b.currency), style: stayTitle(15)),
         if (b.reason.isNotEmpty) Text(b.reason, style: stayBody),
+        if (b.comingBack case final back?)
+          Text('You get back $back.', style: stayTitle(14)),
+        // Nothing to pay after cancelling, but the receipt stays.
+        if (b.due != null || b.payState.paid || b.payState.givenBack)
+          PayBox(
+              key: ValueKey('pay ${b.id}'),
+              kind: 'stay',
+              id: b.id,
+              state: b.payState,
+              due: b.due,
+              name: 'stay ${b.ref}',
+              service: widget.payments),
         if (b.status == 'confirmed') ...[
-          if (b.payInfo.isNotEmpty) Text(b.payInfo, style: stayBody),
+          if (b.payInfo.isNotEmpty && !b.payState.paid)
+            Text(b.payInfo, style: stayBody),
           if (b.address.isNotEmpty && !b.finished) ...[
             const SizedBox(height: 8),
             Text('Address', style: stayTitle(14)),
@@ -120,12 +164,25 @@ class _MyStaysScreenState extends State<MyStaysScreen> {
                   label: const Text('Open the map')),
           ],
         ],
-        if (b.coming)
+        for (final c in _problems)
+          if (c.bookingId == b.id) StayComplaintBox(c),
+        if (b.coming || b.finished || b.canComplain)
           Wrap(spacing: 4, children: [
+            if (b.finished)
+              TextButton(
+                  onPressed: () =>
+                      reviewStay(context, _service, b, _reviews[b.id]),
+                  child: Text(_reviews[b.id] == null
+                      ? 'Review your stay'
+                      : 'Change your review')),
             TextButton(
                 onPressed: () => fashionChat(context),
                 child: const Text('Message TEHCS')),
-            if (b.status != 'cancel_asked')
+            if (b.canComplain)
+              TextButton(
+                  onPressed: () => reportStayProblem(context, _service, b),
+                  child: const Text('Report a problem')),
+            if (b.coming && b.status != 'cancel_asked')
               TextButton(
                   onPressed: () => _cancel(b),
                   child: const Text('Cancel',
@@ -204,6 +261,12 @@ class _StayRequestsScreenState extends State<StayRequestsScreen> {
                 StayBookingBox(b, children: [
                   Text('Guest: ${b.guestName}', style: stayBody),
                   if (b.note.isNotEmpty) Text('“${b.note}”', style: stayBody),
+                  if (b.status == 'confirmed')
+                    Text(
+                        b.payState.paid
+                            ? 'The guest has paid TEHCS.'
+                            : 'The guest has not paid TEHCS yet.',
+                        style: stayBody),
                   if (b.status == 'requested' && !b.tooLate) ...[
                     const SizedBox(height: 8),
                     Text(

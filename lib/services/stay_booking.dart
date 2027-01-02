@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'payment_service.dart' show Money, PayState;
 import 'stay_service.dart';
 
 // Dates, prices and bookings of TEHCS Stays. Nights are kept as words such as
@@ -100,6 +101,10 @@ class StayBooking {
   final String reason, payInfo, address;
   final double? lat, lng;
   final DateTime? createdAt, cancelAskedAt;
+  final PayState payState;
+
+  /// What the guest of a cancelled stay gets back, in pence or pesewas.
+  final int? refundDue;
   const StayBooking({
     required this.id,
     this.ref = '',
@@ -124,6 +129,8 @@ class StayBooking {
     this.lng,
     this.createdAt,
     this.cancelAskedAt,
+    this.payState = const PayState(),
+    this.refundDue,
   });
 
   static StayBooking? fromMap(String id, Map<String, dynamic> m) {
@@ -155,6 +162,8 @@ class StayBooking {
       lng: number('lng'),
       createdAt: (m['createdAt'] as Timestamp?)?.toDate(),
       cancelAskedAt: (m['cancelAskedAt'] as Timestamp?)?.toDate(),
+      payState: PayState.of(m['payState']),
+      refundDue: number('refundDue')?.toInt(),
     );
   }
 
@@ -181,8 +190,29 @@ class StayBooking {
               _ => status,
             };
 
+  /// What the guest pays, once TEHCS has confirmed the stay.
+  Money? get due =>
+      status == 'confirmed' && const {'GBP', 'GHS'}.contains(currency)
+          ? Money((total * 100).round(), currency)
+          : null;
+
+  /// What TEHCS still gives back after cancelling.
+  Money? get comingBack {
+    if (status != 'cancelled' || !payState.paid) return null;
+    final left = (refundDue ?? payState.amount) - payState.refunded;
+    return left > 0 ? Money(left, payState.currency) : null;
+  }
+
+  /// Something can have gone wrong: TEHCS listens.
+  bool get canComplain =>
+      const {'confirmed', 'cancel_asked'}.contains(status) ||
+      (status == 'cancelled' && (payState.paid || payState.givenBack));
+
   /// What the guest gets back when they cancel now.
   String refundNow(StaySettings s) {
+    if (!payState.paid && !payState.onItsWay) {
+      return 'You have not paid for it yet.';
+    }
     final days = dates.from.difference(stayToday()).inDays;
     return days >= s.fullRefundDays
         ? 'You cancel in time, so you get back everything you paid.'

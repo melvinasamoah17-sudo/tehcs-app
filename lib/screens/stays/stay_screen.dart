@@ -8,6 +8,7 @@ import '../../services/stay_service.dart';
 import '../../theme/dash_theme.dart';
 import '../fashion/fashion_widgets.dart' show fashionChat;
 import 'stay_book_screen.dart';
+import 'stay_feedback.dart';
 import 'stay_widgets.dart';
 
 /// Everything about one place.
@@ -126,6 +127,7 @@ class _StayScreenState extends State<StayScreen> {
                     .join(', '),
                 style: stayBody),
             Text(p.rooms, style: stayBody),
+            StayRating(p),
             const SizedBox(height: 12),
             StayPrices(p, widget.settings, size: 21),
             if (p.minNights > 1)
@@ -148,6 +150,12 @@ class _StayScreenState extends State<StayScreen> {
                               fontSize: 15, color: Dash.text))),
                 ]),
               )
+          ]),
+        if (p.reviews > 0)
+          _part('What guests say', [
+            StayReviews(
+                service: widget.service ?? StayService.instance,
+                propertyId: p.id)
           ]),
         _part('Where it is', [
           Text('You get the exact address once your stay is confirmed.',
